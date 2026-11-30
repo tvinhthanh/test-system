@@ -268,10 +268,12 @@ func (s *service) runInvestigation(ctx context.Context, job queue.Job) error {
 	if err != nil {
 		return fail("The failure evidence is no longer available.")
 	}
+	raw = s.withSemantic(ctx, in.ProjectID, in.ResultID, raw)
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) != nil {
 		return fail("The failure evidence is invalid.")
 	}
+	composeEvidence(all)
 	observed := map[string]json.RawMessage{"failure_context": all["failureContext"]}
 	toolCount := 1
 	turns := 0
@@ -386,11 +388,11 @@ func cut(s string, n int) string {
 	return s[:n]
 }
 
-// The agent's contract. ai-engine/contracts/investigation-v1.json is a copy
+// The agent's contract. ai-engine/contracts/<promptVersion>.json is a copy
 // the offline evaluation (QĐ-20) replays against local models; a test fails
 // when the two differ (UPDATE_CONTRACT=1 rewrites the copy).
 const (
-	investigationPromptVersion = "investigation-v1"
+	investigationPromptVersion = "investigation-v2"
 	investigationInstruction   = "Request one allowed tool or finish with one source-backed hypothesis."
 	investigationMaxTurns      = 4
 	investigationMaxTools      = 6
@@ -399,9 +401,33 @@ const (
 
 // investigationTools maps a tool the model may request to the evidence key
 // it reads (compare_last_pass is answered from the same history).
-var investigationTools = map[string]string{"stable_history": "stableHistory", "compare_last_pass": "stableHistory", "triage_history": "triageHistory"}
+var investigationTools = map[string]string{"stable_history": "stableHistory", "compare_last_pass": "stableHistory", "triage_history": "triageHistory", "similar_failures": "similar"}
 
-const investigationSystem = `You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history) or finish. Never invent evidence. Return exactly the requested JSON.`
+// investigationComposite builds an evidence key from others before the
+// agent runs: similar_failures answers with the same error explained for
+// other tests (exact, query.similarFailures) and the failures closest in
+// meaning that people decided (QĐ-20, semanticFailures; absent without
+// embeddings).
+var investigationComposite = map[string]map[string]string{
+	"similar": {"sameError": "similarFailures", "similarMeaning": "semanticFailures"},
+}
+
+func composeEvidence(all map[string]json.RawMessage) {
+	for key, parts := range investigationComposite {
+		obj := map[string]json.RawMessage{}
+		for field, from := range parts {
+			v := all[from]
+			if len(v) == 0 || string(v) == "null" {
+				v = json.RawMessage(`[]`)
+			}
+			obj[field] = v
+		}
+		b, _ := json.Marshal(obj)
+		all[key] = b
+	}
+}
+
+const investigationSystem = `You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history, similar_failures) or finish. Never invent evidence. Return exactly the requested JSON.`
 
 var investigationSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []string{"action", "tool", "category", "confidence", "evidence", "suggestedAction"}, "properties": map[string]any{
-	"action": map[string]any{"type": "string", "enum": []string{"call_tool", "finish"}}, "tool": map[string]any{"type": "string", "enum": []string{"", "stable_history", "compare_last_pass", "triage_history"}}, "category": map[string]any{"type": "string", "enum": []string{"app_bug", "test_bug", "flaky_timing", "env_infra", "env_data", "dependency_external", "unknown"}}, "confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1}, "evidence": map[string]any{"type": "array", "maxItems": 10, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"source", "fact"}, "properties": map[string]any{"source": map[string]any{"type": "string"}, "fact": map[string]any{"type": "string", "maxLength": 2000}}}}, "suggestedAction": map[string]any{"type": "string", "maxLength": 1000}}}
+	"action": map[string]any{"type": "string", "enum": []string{"call_tool", "finish"}}, "tool": map[string]any{"type": "string", "enum": []string{"", "stable_history", "compare_last_pass", "triage_history", "similar_failures"}}, "category": map[string]any{"type": "string", "enum": []string{"app_bug", "test_bug", "flaky_timing", "env_infra", "env_data", "dependency_external", "unknown"}}, "confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1}, "evidence": map[string]any{"type": "array", "maxItems": 10, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"source", "fact"}, "properties": map[string]any{"source": map[string]any{"type": "string"}, "fact": map[string]any{"type": "string", "maxLength": 2000}}}}, "suggestedAction": map[string]any{"type": "string", "maxLength": 1000}}}

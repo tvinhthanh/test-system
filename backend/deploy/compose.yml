@@ -63,7 +63,11 @@ services:
     healthcheck: { disable: true }
 
   postgres:
-    image: postgres:17.5-alpine
+    # postgres:17.5-alpine + pgvector, built here (deploy/postgres/Dockerfile):
+    # same base as before, so existing data keeps its collation (QĐ-20).
+    image: ${ATP_POSTGRES_IMAGE:-atp/postgres:17.5-pgvector}
+    build:
+      context: ./postgres
     # TLS on, and a pg_hba that accepts network clients only over TLS.
     command:
       - postgres
@@ -248,7 +252,7 @@ services:
     environment:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
-      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2} # the answering model + the embedding model
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
     volumes:
       - ollama:/root/.ollama

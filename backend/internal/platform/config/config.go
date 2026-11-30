@@ -113,6 +113,14 @@ type Config struct {
 	LLMBaseURL  string
 	LLMProvider string
 	LLMModel    string
+	// Embeddings of failures (QĐ-20, ADR-002): EMBED=on|off (default off)
+	// sends redacted failure text to EMBED_BASE_URL (an OpenAI-compatible
+	// /embeddings endpoint — the server's own Ollama, http://ollama:11434/v1)
+	// with EMBED_MODEL, and stores the vectors in Postgres (pgvector). On
+	// without both is a boot error, like OAUTH_*.
+	Embed        bool
+	EmbedBaseURL string
+	EmbedModel   string
 	// Signup turns on self-serve sign-up with role approval (SIGNUP=on|off,
 	// default off: accounts only by seed, invitation or OAuth into an
 	// existing one). ADR-001 variant A, QĐ-17. Needs MAIL=smtp: the link
@@ -199,6 +207,23 @@ func Load() (Config, error) {
 	c.LLMBaseURL = strings.TrimSuffix(strings.TrimSpace(os.Getenv("LLM_BASE_URL")), "/")
 	c.LLMProvider = strings.ToLower(strings.TrimSpace(getenv("LLM_PROVIDER", "anthropic")))
 	c.LLMModel = strings.TrimSpace(os.Getenv("LLM_MODEL"))
+	switch v := strings.ToLower(getenv("EMBED", "off")); v {
+	case "on", "true", "1":
+		c.Embed = true
+	case "off", "false", "0":
+	default:
+		return c, fmt.Errorf("EMBED=%q: want on|off", v)
+	}
+	c.EmbedBaseURL = strings.TrimSuffix(strings.TrimSpace(os.Getenv("EMBED_BASE_URL")), "/")
+	c.EmbedModel = strings.TrimSpace(os.Getenv("EMBED_MODEL"))
+	if c.Embed {
+		if u, err := url.Parse(c.EmbedBaseURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return c, fmt.Errorf("EMBED=on needs EMBED_BASE_URL=http(s)://host[:port]/v1, got %q", c.EmbedBaseURL)
+		}
+		if c.EmbedModel == "" || len(c.EmbedModel) > 200 {
+			return c, fmt.Errorf("EMBED=on needs EMBED_MODEL (the embedding model's name, at most 200 characters)")
+		}
+	}
 	c.URLCheckURL = strings.TrimSuffix(getenv("URLCHECK_URL", "http://checker:8090"), "/")
 	if u, err := url.Parse(c.URLCheckURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return c, fmt.Errorf("URLCHECK_URL=%q: want http(s)://host[:port]", c.URLCheckURL)

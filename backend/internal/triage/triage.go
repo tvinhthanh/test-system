@@ -177,6 +177,16 @@ type Service interface {
 	// run (§11.3.2); results says which.
 	PurgeResults(ctx context.Context, resultIDs []string) error
 
+	// Failure embeddings (QĐ-20, migration 0053; only with pgvector —
+	// ErrNoVectors otherwise). Purges above delete them too.
+	EmbeddingsAvailable(ctx context.Context) (bool, error)
+	SaveEmbedding(ctx context.Context, projectID, resultID, model string, doc FailureDocument, vec []float32) error
+	EmbeddedDocument(ctx context.Context, projectID, resultID, model string) (string, error)
+	NearestFailures(ctx context.Context, projectID, excludeResultID, model string, vec []float32, limit int) ([]Neighbor, error)
+	// EmbedPending embeds up to limit failed results without a vector for
+	// the configured model (WithEmbeddings); 0 without one.
+	EmbedPending(ctx context.Context, src FailureSource, limit int) (int, error)
+
 	// PurgeProject deletes everything this module keeps for a project that
 	// tenancy has soft-deleted and whose restore window has passed (§11.3.2
 	// "xóa project"); cmd/worker calls every module, tenancy last. Idempotent:

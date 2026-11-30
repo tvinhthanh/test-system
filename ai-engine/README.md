@@ -12,7 +12,7 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 
 | Đường dẫn | Là gì |
 |---|---|
-| `contracts/investigation-v1.json` | Hợp đồng của investigation agent: system prompt, instruction, JSON schema, trần lượt/tool/token, bảng tool. **Bản sao** của `backend/internal/triage`; `TestInvestigationContract` ở Go đỏ khi hai bên lệch (`UPDATE_CONTRACT=1` ghi lại) |
+| `contracts/investigation-v2.json` | Hợp đồng của investigation agent: system prompt, instruction, JSON schema, trần lượt/tool/token, bảng tool. **Bản sao** của `backend/internal/triage`; `TestInvestigationContract` ở Go đỏ khi hai bên lệch (`UPDATE_CONTRACT=1` ghi lại) |
 | `atp_ai/replay.py` | Chạy lại vòng lặp của `runInvestigation` trên một case, với endpoint OpenAI-compatible bất kỳ; tool được trả lời từ evidence lưu trong case thay vì DB |
 | `atp_ai/contract.py` | Kiểm câu trả lời như server: hình dạng (như `llm.Validate`) và ý nghĩa (category hợp lệ, evidence chỉ trích nguồn đã quan sát) |
 | `atp_ai/metrics.py` | accuracy, macro-F1, percentile, khoảng tin cậy bootstrap 95 % |

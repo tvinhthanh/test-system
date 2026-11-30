@@ -117,11 +117,21 @@ bash server/atp.sh ai try            # one answer with timings: "eval rate" is t
 bash server/atp.sh ai bench          # replay the investigation agent on ai-engine's smoke cases
 ```
 
+`ai setup` also turns on failure embeddings (`EMBED=on`, model `bge-m3`):
+the worker embeds failed results of the last 30 days, and investigations see
+the failures closest in meaning that people already decided.
+
 Another model: `ai setup <tag>` then `ai pull`, `restart`. Sizing for a 4 GB
 GPU (ADR-002 §2.1b): 3–4B models at 4-bit fit whole; 7–8B spill onto the CPU
 and slow down sharply. Ollama sits on the internal `ainet` network with the
 api and worker only; `ai pull` uses a separate one-off container with
 egress.
+
+**Postgres image.** Since QĐ-20 week 4, `up` builds `atp/postgres:17.5-pgvector`
+(`backend/deploy/postgres/Dockerfile`): the same `postgres:17.5-alpine` with
+the pgvector extension compiled in (the build clones pgvector from GitHub).
+Same base on purpose: an existing data volume keeps its collation, so
+`update` needs no dump and restore.
 
 **GPU on Windows.** Docker Desktop with the WSL 2 backend and a current
 NVIDIA driver passes the GPU through; `ai status` shows `GPU` under

@@ -80,6 +80,14 @@ class Endpoint:
         return content, answer.get("usage") or {}
 
 
+def tool_answer(evidence: dict[str, Any], key: str, contract: Contract) -> Any:
+    """What a tool returns: an evidence key, or one the server composes from
+    several (composeEvidence in backend/internal/triage)."""
+    if key in contract.composite:
+        return {field: evidence.get(src) or [] for field, src in contract.composite[key].items()}
+    return evidence.get(key) or []
+
+
 def replay(case: dict[str, Any], contract: Contract, endpoint: Endpoint) -> Outcome:
     evidence = case["evidence"]
     observed: dict[str, Any] = {contract.first_tool: evidence.get(contract.first_tool_key)}
@@ -125,7 +133,7 @@ def replay(case: dict[str, Any], contract: Contract, endpoint: Endpoint) -> Outc
         if not key or tool_count >= contract.max_tools:
             out.reason, out.detail = "unknown_tool", answer["tool"]
             return out
-        observed[answer["tool"]] = evidence.get(key) or []
+        observed[answer["tool"]] = tool_answer(evidence, key, contract)
         tool_count += 1
     out.reason = "turn_limit"
     return out

@@ -537,6 +537,9 @@ cmd_update() {
 # in a 4 GB laptop GPU with an 8k context (ADR-002 §2.1b). Week 10 compares
 # others; any Ollama tag works: ./server/atp.sh ai setup <tag>.
 AI_DEFAULT_MODEL=llama3.2:3b
+# The embedding model for "similar failures by meaning" (EMBED, QĐ-20 week 4):
+# multilingual, ~1.2 GB, no query/document prefixes to get wrong.
+AI_EMBED_MODEL=bge-m3
 
 # env_set KEY VALUE: replace the key's line in the config, or append it.
 env_set() {
@@ -569,6 +572,9 @@ cmd_ai() {
 			# Ollama ignores the key, but the server key is what makes "use the
 			# server's AI" available to organizations (QĐ-18).
 			env_set LLM_API_KEY local-ollama
+			env_set EMBED on
+			env_set EMBED_BASE_URL http://ollama:11434/v1
+			env_set EMBED_MODEL "$(env_get EMBED_MODEL | tr -d '' | grep . || echo "$AI_EMBED_MODEL")"
 			if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
 				env_set AI_GPU nvidia
 				say "NVIDIA GPU found: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1)"
@@ -576,12 +582,18 @@ cmd_ai() {
 				env_set AI_GPU none
 				warn "no NVIDIA GPU answered nvidia-smi — the model runs on the CPU (slow)"
 			fi
-			say "AI=on, model $model in $ENV_FILE — next: $0 ai pull, then $0 up"
+			say "AI=on, model $model, embeddings $(env_get EMBED_MODEL) in $ENV_FILE — next: $0 ai pull, then $0 up"
 			;;
 		pull)
 			local model; model=$(ai_model "${1:-}")
 			say "downloading $model into the ollama volume (the only step that uses the internet)"
 			dc run --rm ollama-pull "$model"
+			# Without an explicit model, the embedding model comes too.
+			local emb; emb=$(env_get EMBED_MODEL | tr -d '')
+			if [ -z "${1:-}" ] && [ "$(env_get EMBED | tr -d '')" = on ] && [ -n "$emb" ] && [ "$emb" != "$model" ]; then
+				say "downloading the embedding model $emb"
+				dc run --rm ollama-pull "$emb"
+			fi
 			;;
 		status)
 			[ "$(env_get AI | tr -d '

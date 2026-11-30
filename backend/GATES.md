@@ -16,6 +16,34 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 4 lát B — embed trong worker, failure gần nghĩa vào investigation, 01-12-2026
+
+| Phần | Kiểm bằng |
+|---|---|
+| Luật: dùng nhóm gần nghĩa khi confirmed hoặc ≥ 2 accepted và độ giống ≥ 0,85; bỏ qua dưới ngưỡng, một accepted đơn lẻ, category lạ; lỗi trùng y hệt luôn thắng; không có embedding thì kết quả y như cũ (E01 giữ nguyên) | `TestRulesUseSemanticFailures` |
+| Tool `similar_failures` = `{sameError, similarMeaning}`, cùng định nghĩa ở Go và Python (`composite` trong hợp đồng `investigation-v2`) | `TestComposeEvidence`, `TestInvestigationContract`, `python -m unittest` |
+| `EmbedPending` lưu vector; failure hiện tại chưa có vector thì embed một lần rồi dùng lại; chỉ neighbour **cùng project** và **đã có quyết định** (RESOLVED → confirmed, accepted qua hypothesis), gom theo category; không embedder → evidence không đổi | `TestSemanticFailuresAgainstPostgres` — **chỉ CI** (pgvector) |
+| `FailuresAwaitingEmbedding`: failure có câu lỗi, mới nhất trước, bỏ cái đã có vector của model đó, đúng hình evidence | `TestFailuresAwaitingEmbedding` — **chỉ CI** |
+| `atp.sh ai setup` bật `EMBED`/`bge-m3`; `ai pull` tải cả hai model, `ai pull <model>` chỉ tải model đó | `server/tests/ai.sh` |
+
+Quyết định: neighbour của **chính test này** không bị loại (lịch sử của nó đã có ở `triage_history`; trùng thì chỉ tăng đếm). Ngưỡng 0,80 / 0,85 là phỏng đoán thận trọng — ADR-002 §2.3 đòi hiệu chỉnh trên tập confirmed, hiện 0 case. Embedding gọi trong transaction của job investigation, như lời gọi LLM đã làm.
+
+**Chưa kiểm:** chạy thật với Ollama trên máy chủ (độ trễ embed trên CPU/GPU, Ollama xếp hai model vào 4 GB VRAM ra sao).
+
+## QĐ-20 tuần 4 lát A — embedding và pgvector, 01-12-2026
+
+| Phần | Kiểm bằng |
+|---|---|
+| `platform/embed`: thứ tự theo `index`, một số chiều, từ chối vector 0 / NaN / thiếu / trùng, trần batch và độ dài | `go test ./internal/platform/embed` (server giả) |
+| `EMBED=on` thiếu URL/model, URL không http → api không khởi động | `go test ./internal/platform/config` |
+| Failure document: gộp số (30000 ms ≡ 15000 ms), bỏ frame của runner/`node_modules`, ≤ 8 frame, ≤ 2 KB, UTF-8 hợp lệ; redaction 8 loại bí mật (mật khẩu, JWT, Bearer, cookie, key `sk-`/`AKIA`, token trong query, credentials trong URL, email) mà vẫn giữ host, `code=#` | `go test -run FailureDocument ./internal/triage` |
+| Migration 0053 trên Postgres **không** có pgvector: không tạo bảng, không lỗi; lưu trả `ErrNoVectors`; purge vẫn chạy | Postgres 17 cục bộ (không có pgvector) |
+| Trên Postgres **có** pgvector: lưu/thay, gần nhất theo cosine chỉ trong cùng project + model + số chiều, purge theo result và theo project, project khác không bị đụng | `TestFailureEmbeddingsAgainstPostgres` — **chỉ chạy trong CI** (image `deploy/postgres`); máy dev không có pgvector |
+
+**CI lần đầu (PR #28) đỏ ở `TestBackupRestoreDrill` — lỗi thật, không phải test:** bản dump theo schema không mang extension, và `restore.sh` chỉ tạo `pg_trgm`/`btree_gin`, nên một backup có `failure_embeddings` (cột `public.vector`) **không restore được**. Sửa: `deploy/backup/restore.sh` và bài diễn tập tạo `vector` khi server đích có pgvector. Image `deploy/postgres` build được trên CI (19 s).
+
+**Chưa kiểm:** `atp.sh update` trên volume cũ.
+
 ## QĐ-20 tuần 2 — E01 có số, tập tổng hợp v0, 01-12-2026
 
 `backend/cmd/evalrules` chạy đúng hàm luật của worker (`triage.InvestigateByRules`) trên evidence đọc từ file; `ai-engine` chấm (`atp_ai.score`) và đặt cạnh nhau (`atp_ai.compare`). Tập `ai-engine/datasets/synthetic-v0`: 32 case **tổng hợp** do cùng người viết luật soạn — thiên lệch đã biết, nên nhiều câu lỗi cố ý không lộ category.
@@ -39,7 +67,7 @@ Laptop **4 GB VRAM**, **16 GB RAM** (chủ dự án xác nhận 30-11).
 |---|---|
 | `ollama` (profile `ai`, mạng `ainet` internal), `ollama-pull` (một lần, có egress), `compose.gpu.yml` | `server/tests/ai.sh`: lệnh compose có/không profile `ai` và file GPU đúng theo `AI`/`AI_GPU` |
 | `atp.sh ai setup/pull/status/try/bench` | `server/tests/ai.sh` (6 kịch bản): setup ghi đủ khóa, không trùng khi chạy lại, giữ khóa khác, cảnh báo khi thay key cloud; pull/bench truyền đúng model và tham số |
-| Hợp đồng agent dùng chung Go ↔ Python | `TestInvestigationContract` (`internal/triage`): `ai-engine/contracts/investigation-v1.json` phải đúng y prompt/schema/trần mà worker gửi |
+| Hợp đồng agent dùng chung Go ↔ Python | `TestInvestigationContract` (`internal/triage`): `ai-engine/contracts/investigation-v<N>.json` phải đúng y prompt/schema/trần mà worker gửi |
 | Harness `ai-engine/` (replay vòng lặp agent, kiểm như server, metric, CLI) | `python -m unittest` — 11 test với server OpenAI-compatible giả: tool rồi finish, trích nguồn bịa bị từ chối, không phải JSON, sai schema, hết lượt, endpoint chết, bench đầu-cuối |
 
 **Chưa kiểm — cần máy chủ thật (chủ dự án chạy):** `ai setup` → `ai pull` →

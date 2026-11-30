@@ -129,6 +129,13 @@ type Identity struct {
 }
 
 // TriageMetrics is §8.3 / §6.4 product row over a window.
+// FailureForEmbedding is one failed result waiting for a vector.
+type FailureForEmbedding struct {
+	ProjectID string
+	ResultID  string
+	Evidence  json.RawMessage
+}
+
 type TriageMetrics struct {
 	Failures          int
 	Triaged           int
@@ -185,6 +192,11 @@ type Service interface {
 	// InvestigationEvidence is a bounded, redacted-ready snapshot for the
 	// triage agent. JSON keeps query independent of triage's domain types.
 	InvestigationEvidence(ctx context.Context, projectID, resultID string) (evidence json.RawMessage, fingerprint, finalStatus string, err error)
+	// FailuresAwaitingEmbedding lists failed results observed within since
+	// that have an error message and no vector for model yet (QĐ-20), newest
+	// first, each with evidence shaped like InvestigationEvidence's
+	// failureContext. Only where failure_embeddings exists (pgvector).
+	FailuresAwaitingEmbedding(ctx context.Context, model string, since time.Duration, limit int) ([]FailureForEmbedding, error)
 	// Identities lists a project's active identities; view "flaky" keeps
 	// only suspect/flaky/quarantine_suggested (server-side filter).
 	Identities(ctx context.Context, projectID, view string, limit int, cursor string) (Page[Identity], error)

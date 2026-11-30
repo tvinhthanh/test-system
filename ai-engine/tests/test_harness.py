@@ -63,7 +63,9 @@ class Scripted:
 
 class ContractTest(unittest.TestCase):
     def test_contract_file_is_the_agents(self):
-        self.assertEqual(CONTRACT.prompt_version, "investigation-v1")
+        self.assertEqual(CONTRACT.prompt_version, "investigation-v2")
+        self.assertEqual(CONTRACT.tools["similar_failures"], "similar")
+        self.assertEqual(CONTRACT.composite["similar"]["similarMeaning"], "semanticFailures")
         self.assertEqual(CONTRACT.max_turns, 4)
         self.assertIn("stable_history", CONTRACT.tools)
         self.assertEqual(len(CONTRACT.categories), 7)
@@ -79,6 +81,12 @@ class ContractTest(unittest.TestCase):
         missing = answer()
         del missing["tool"]
         self.assertIn("$.tool: required", contract.validate(missing, CONTRACT.schema))
+
+    def test_composite_tool_answer(self):
+        from atp_ai.replay import tool_answer
+        ev = {"similarFailures": [{"category": "test_bug"}]}
+        self.assertEqual(tool_answer(ev, "similar", CONTRACT), {"sameError": [{"category": "test_bug"}], "similarMeaning": []})
+        self.assertEqual(tool_answer(ev, "stableHistory", CONTRACT), [])
 
     def test_go_json(self):
         self.assertEqual(go_json({"b": "<a&b>", "a": "ổ"}), '{"a":"ổ","b":"\\u003ca\\u0026b\\u003e"}')

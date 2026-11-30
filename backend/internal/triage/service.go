@@ -21,6 +21,7 @@ type service struct {
 	keys     CredentialSource
 	llm      InvestigatorLLM
 	q        *queue.Queue
+	embed    Embedder
 }
 
 // New returns the Service over migrations/0008_triage.sql.
@@ -208,6 +209,13 @@ func (s *service) PurgeProject(ctx context.Context, projectID string) error {
 				return fmt.Errorf("triage: purge project: %w", err)
 			}
 		}
+		if ok, err := s.EmbeddingsAvailable(ctx); err != nil {
+			return fmt.Errorf("triage: purge project: %w", err)
+		} else if ok {
+			if _, err := s.db.Q(ctx).Exec(ctx, `DELETE FROM failure_embeddings WHERE project_id = $1`, projectID); err != nil {
+				return fmt.Errorf("triage: purge project: %w", err)
+			}
+		}
 		return nil
 	})
 }
@@ -226,6 +234,13 @@ func (s *service) PurgeResults(ctx context.Context, resultIDs []string) error {
 			`DELETE FROM triage_events WHERE test_result_id::text = ANY($1)`,
 		} {
 			if _, err := s.db.Q(ctx).Exec(ctx, q, resultIDs); err != nil {
+				return fmt.Errorf("triage: purge results: %w", err)
+			}
+		}
+		if ok, err := s.EmbeddingsAvailable(ctx); err != nil {
+			return fmt.Errorf("triage: purge results: %w", err)
+		} else if ok {
+			if _, err := s.db.Q(ctx).Exec(ctx, `DELETE FROM failure_embeddings WHERE test_result_id::text = ANY($1)`, resultIDs); err != nil {
 				return fmt.Errorf("triage: purge results: %w", err)
 			}
 		}

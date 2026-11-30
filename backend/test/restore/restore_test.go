@@ -277,6 +277,10 @@ func TestBackupRestoreDrill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0053: pgvector where the server has it (restore.sh does the same).
+	if _, err := admin.Exec(ctx, `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public; END IF; END $$`); err != nil {
+		t.Fatal(err)
+	}
 	admin.Close(ctx)
 	createTook := time.Since(createStart)
 	restoreTook, _ := run(t, "pg_restore", pgRestore, "--no-owner", "--no-privileges", "--exit-on-error", "--dbname="+targetURL, dump)

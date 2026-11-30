@@ -23,6 +23,7 @@ func TestInvestigationContract(t *testing.T) {
 		"maxTurns":      investigationMaxTurns,
 		"maxTools":      investigationMaxTools,
 		"tools":         investigationTools,
+		"composite":     investigationComposite,
 		"firstTool":     "failure_context",
 		"firstToolKey":  "failureContext",
 	}, "", "  ")

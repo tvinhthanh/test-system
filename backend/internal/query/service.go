@@ -921,3 +921,51 @@ func (s *service) MeterFacts(ctx context.Context, day time.Time) ([]MeterFacts, 
 	}
 	return out, rows.Err()
 }
+
+func (s *service) FailuresAwaitingEmbedding(ctx context.Context, model string, since time.Duration, limit int) ([]FailureForEmbedding, error) {
+	if model == "" || limit < 1 || limit > 500 || since <= 0 {
+		return nil, ErrInvalid
+	}
+	// Walks the partial index on failure_observed_at (0010): failed results
+	// only, newest first; the vector check is a primary-key probe.
+	rows, err := s.db.Q(ctx).Query(ctx, `
+		SELECT r.project_id::text, t.id::text, t.display_name, coalesce(t.identity_raw->>'filePath', ''), t.final_status,
+		       coalesce(e.key, ''), la.message, la.stack
+		  FROM test_results t
+		  JOIN runs r ON r.id = t.run_id AND r.deleted_at IS NULL
+		  JOIN projects p ON p.id = r.project_id AND p.deleted_at IS NULL
+		  LEFT JOIN environments e ON e.id = r.environment_id
+		  JOIN LATERAL (
+		       SELECT a.error->>'message' AS message, coalesce(a.error->>'stack', '') AS stack
+		         FROM test_result_attempts a
+		        WHERE a.test_result_id = t.id AND coalesce(a.error->>'message', '') <> ''
+		        ORDER BY a.attempt DESC LIMIT 1) la ON true
+		 WHERE t.failure_observed_at IS NOT NULL AND t.failure_observed_at > now() - $2::interval
+		   AND t.final_status IN ('failed', 'timed_out', 'interrupted')
+		   AND NOT EXISTS (SELECT 1 FROM failure_embeddings f
+		                    WHERE f.project_id = r.project_id AND f.test_result_id = t.id AND f.model = $1)
+		 ORDER BY t.failure_observed_at DESC
+		 LIMIT $3`, model, fmt.Sprintf("%d seconds", int64(since.Seconds())), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FailureForEmbedding{}
+	for rows.Next() {
+		var f FailureForEmbedding
+		var name, file, status, env, message, stack string
+		if err := rows.Scan(&f.ProjectID, &f.ResultID, &name, &file, &status, &env, &message, &stack); err != nil {
+			return nil, err
+		}
+		f.Evidence, err = json.Marshal(map[string]any{"failureContext": map[string]any{
+			"result":      map[string]any{"displayName": name, "filePath": file, "finalStatus": status},
+			"environment": env,
+			"attempts":    []map[string]any{{"status": "failed", "message": cutQuery(message, 4000), "stack": cutQuery(stack, 8000)}},
+		}})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
