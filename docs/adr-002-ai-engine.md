@@ -61,6 +61,24 @@ ai-engine/ (Python) — không deploy: harness đánh giá, golden set, benchmar
 | Viết lại backend sang Python | Không có lý do kỹ thuật; mất test kiến trúc, tenant walk, gate T0–T4 đã đạt |
 | Embedding qua API cloud | Stack trace rời server, trái mục tiêu tự host; model embedding nhỏ chạy CPU đủ cho đoạn text ≤ 2 KB |
 
+### 2.1b Máy chủ mục tiêu và cỡ model
+
+Chủ dự án chốt 30-11: máy chủ là **laptop ASUS Vivobook Pro 15, Ryzen 7, RTX 3050 Laptop**. Bản phổ biến của dòng này có **4 GB VRAM** và 16 GB RAM — **chưa xác nhận** trên máy thật (`nvidia-smi`, dung lượng RAM). Cùng máy đó còn chạy Postgres, api, worker, checker (Chromium) và có thể cả sandbox, nên RAM là tài nguyên chung.
+
+| Việc | Cỡ model | Chạy ở đâu | Ghi chú |
+|---|---|---|---|
+| Sinh câu trả lời (investigation) | **3–4B tham số, lượng tử 4-bit** (~2–3 GB) | GPU, nằm trọn trong 4 GB VRAM | Lựa chọn chính. Model 7–8B 4-bit (~4,5–5 GB) **không vừa** 4 GB: phải chia GPU/CPU, chậm hơn nhiều — chỉ đưa vào benchmark tuần 10 để so |
+| Embedding | ≤ ~600M tham số | CPU | Để GPU dành trọn cho model sinh; đoạn text ngắn nên CPU đủ nhanh cho backfill theo lô |
+| Rerank (nếu có) | cross-encoder nhỏ | CPU | Chỉ top-k ≤ 20 mỗi investigation |
+
+Hệ quả vận hành:
+
+- **Một investigation chạy model cùng lúc** (concurrency 1 trên queue khi provider là local); các yêu cầu khác chờ. Trần 3 phút / 4 lượt của §1.4.1 giữ nguyên — tuần 1 đo xem model 3–4B có hoàn thành trong trần đó không.
+- Ollama chỉ giữ một model sinh trong VRAM; embedding chạy CPU nên không đẩy nó ra.
+- GPU trong Docker trên Windows cần Docker Desktop + WSL2 + driver NVIDIA. Nếu GPU passthrough không chạy được, phương án lùi là Ollama cài thẳng trên Windows, compose gọi qua `host.docker.internal` — khi đó firewall phải chặn cổng 11434 từ mạng ngoài. Tuần 1 chọn một trong hai và ghi vào `server/README.md`.
+- Laptop làm máy chủ: cắm sạc, chế độ hiệu năng, tắt sleep; nhiệt độ GPU cao kéo dài làm giảm xung — tuần 10 đo khi chạy liên tục, không chỉ một lần.
+- Cổng §3.4 "p95 ≤ 60 s **trên máy mục tiêu**" nghĩa là đo trên chính laptop này.
+
 ### 2.2 Embed cái gì
 
 Một **failure document** cho mỗi kết quả fail đã resolve identity:

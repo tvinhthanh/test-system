@@ -108,7 +108,7 @@ QĐ-7 → QĐ-10 đã được **chủ dự án duyệt ngày 25-08-2026**. QĐ-
 | **Tên người giữ quyền kill gate** | **Trước ngày bắt đầu Phase 0** | §1.6 |
 | **Ngày bắt đầu Phase 0** | Trước khi dùng mốc tuần 1–6 | §4.3, §5.6 |
 | ~~P1-min hay P1-full~~ | **Đã chốt P1-min** (QĐ-11, 11-09-2026). Còn mở: có lên P1-full không — chỉ xét sau Gate-0 PASS | §1.11, §4.4 |
-| **Máy chạy LLM local** (GPU, VRAM, hay chỉ CPU) | Trước tuần 10 của QĐ-20 (01-02-2027); tuần 1 đo trên máy đang có | §1.18c, ADR-002 §4 |
+| ~~Máy chạy LLM local~~ | **Đã chốt 30-11:** laptop ASUS Vivobook Pro 15, Ryzen 7, RTX 3050 Laptop. Còn mở: xác nhận VRAM (thường 4 GB) và RAM bằng `nvidia-smi` trên máy đó — quyết định cỡ model (3–4B 4-bit nếu 4 GB) | §1.18c, ADR-002 §2.1b |
 | **Dữ liệu pilot có vào tập đánh giá không** | Trước khi đưa failure thật của partner vào `ai-engine/datasets/` — cần partner đồng ý bằng văn bản | ADR-002 §3.1 |
 
 > Không cần trì hoãn phỏng vấn Phase 0 chỉ vì chưa chọn P1-min/P1-full. Mục tiêu của Phase 0 chính là tạo dữ liệu để quyết định phạm vi build có đáng đầu tư hay không.
