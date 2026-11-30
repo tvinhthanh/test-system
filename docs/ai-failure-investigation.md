@@ -1,6 +1,10 @@
 # AI Failure Investigation — implementation design
 
-Status: **Proposed**  
+Status: **Built** 11-11-2026 (PR #21; same-day reuse per result in PR #24,
+migration 0052). Not built yet: `text_artifact` (§4) and the evaluation gate
+(§10). Additions beyond this design: a rule-based path that runs without an AI
+key (`triage/rules.go`). Next step — semantic `similar_failures`, local models
+and the E01–E05 evaluation — is [ADR-002](adr-002-ai-engine.md) (QĐ-20).  
 Scope: QĐ-4 / P1.5  
 Date: 11-11-2026
 

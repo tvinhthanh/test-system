@@ -1,0 +1,13 @@
+[project]
+name = "atp-ai-engine"
+version = "0.1.0"
+description = "Offline evaluation and experiments for ATP's AI (QĐ-20, docs/adr-002-ai-engine.md). Never deployed."
+requires-python = ">=3.11"
+# Standard library only, on purpose: the harness runs in a throwaway
+# python:3.12-slim container on the server's model network, which has no
+# internet to install anything. Add dependencies only with a reason in
+# README.md (and then a lockfile).
+dependencies = []
+
+[tool.setuptools]
+packages = ["atp_ai"]

@@ -16,6 +16,25 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 1 — model tự host trên máy chủ, 01-12-2026
+
+Máy chủ mục tiêu (ADR-002 §2.1b): ASUS Vivobook Pro 15, Ryzen 7, RTX 3050
+Laptop **4 GB VRAM**, **16 GB RAM** (chủ dự án xác nhận 30-11).
+
+**Đã build và kiểm (trên laptop dev, không Docker):**
+
+| Phần | Kiểm bằng |
+|---|---|
+| `ollama` (profile `ai`, mạng `ainet` internal), `ollama-pull` (một lần, có egress), `compose.gpu.yml` | `server/tests/ai.sh`: lệnh compose có/không profile `ai` và file GPU đúng theo `AI`/`AI_GPU` |
+| `atp.sh ai setup/pull/status/try/bench` | `server/tests/ai.sh` (6 kịch bản): setup ghi đủ khóa, không trùng khi chạy lại, giữ khóa khác, cảnh báo khi thay key cloud; pull/bench truyền đúng model và tham số |
+| Hợp đồng agent dùng chung Go ↔ Python | `TestInvestigationContract` (`internal/triage`): `ai-engine/contracts/investigation-v1.json` phải đúng y prompt/schema/trần mà worker gửi |
+| Harness `ai-engine/` (replay vòng lặp agent, kiểm như server, metric, CLI) | `python -m unittest` — 11 test với server OpenAI-compatible giả: tool rồi finish, trích nguồn bịa bị từ chối, không phải JSON, sai schema, hết lượt, endpoint chết, bench đầu-cuối |
+
+**Chưa kiểm — cần máy chủ thật (chủ dự án chạy):** `ai setup` → `ai pull` →
+`up` → `ai status` (GPU có vào container không) → `ai try` (tokens/s) →
+`ai bench` (doneRate, lỗi theo loại, giây/investigation) → một investigation
+thật trên dashboard với model local. Số đo điền vào đây.
+
 ## AI failure investigation (QĐ-4) — sửa trước khi ghép, 11-11-2026
 
 Nhánh `codex/ai-investigation-design`, chưa lên `main`; thiết kế vẫn **Proposed**

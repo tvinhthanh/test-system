@@ -114,6 +114,7 @@ services:
     <<: *app
     entrypoint: ["/app/api"]
     expose: ["8080", "9090", "9100"]
+    networks: [default, ainet]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -126,7 +127,7 @@ services:
     expose: ["9090"]
     # checknet: the one network it shares with the URL checker (QĐ-14);
     # sbxapi: the one it shares with sandboxd (QĐ-19 tier 4).
-    networks: [default, checknet, sbxapi]
+    networks: [default, checknet, sbxapi, ainet]
     healthcheck:
       test: ["CMD", "/app/healthcheck", "http://127.0.0.1:9090/healthz"]
       interval: 15s
@@ -236,6 +237,44 @@ services:
 
   # Operator CLI (org/ws/project/user/token/identity/audit). Not a long-running
   # service: `docker compose run --rm admin <cmd>`.
+  # Self-hosted models (QĐ-20, docs/adr-002-ai-engine.md): AI=on in .env
+  # adds this profile. api and worker reach it at http://ollama:11434/v1
+  # (LLM_PROVIDER=openai-compatible). ainet is internal: the model server
+  # never reaches the internet — models come in through ollama-pull below
+  # (./server/atp.sh ai pull <model>). AI_GPU=nvidia adds compose.gpu.yml.
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.12.6}
+    profiles: ["ai"]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+    volumes:
+      - ollama:/root/.ollama
+    networks: [ainet]
+    expose: ["11434"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  # One-off: the only container that downloads models (default network, so
+  # it has egress); same volume as ollama. ./server/atp.sh ai pull <model>.
+  ollama-pull:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.12.6}
+    profiles: ["aipull"]
+    entrypoint: ["/bin/sh", "-c", "ollama serve >/dev/null 2>&1 & sleep 3 && ollama pull \"$$0\""]
+    volumes:
+      - ollama:/root/.ollama
+    restart: "no"
+
   admin:
     <<: *app
     entrypoint: ["/app/admin"]
@@ -304,6 +343,7 @@ networks:
   sbxapi: { internal: true }
   # sandboxd's own way out, to the environments' hosts.
   sbxegress: {}
+  ainet: { internal: true } # api/worker ↔ ollama only, no internet (QĐ-20)
 
 volumes:
   pgdata:
@@ -312,3 +352,4 @@ volumes:
   backups:
   caddy_data:
   caddy_config:
+  ollama:

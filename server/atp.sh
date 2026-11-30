@@ -22,6 +22,11 @@
 #   firewall                        open HTTPS_PORT (tcp+udp) and HTTP_PORT: Windows (Git Bash/WSL),
 #                                   ufw, firewalld, iptables or nftables
 #   reporter                        re-pack the Playwright reporter served at /downloads/ (up does it too)
+#   ai setup [model]                self-hosted AI (QĐ-20): Ollama on this machine, the default model,
+#                                   AI_GPU=nvidia when nvidia-smi works; then: ai pull, up
+#   ai pull [model] | ai status | ai try [model]
+#   ai bench [model] [args…]        replay the investigation agent on ai-engine's smoke cases
+#                                   against the local model; report in ai-engine/results/
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
 # Requirements: docker (with compose v2; the dashboard is built in a Node
@@ -38,17 +43,26 @@ export MSYS_NO_PATHCONV=1
 # conversion off, docker would read a Git Bash /c/… or /tmp/… literally.
 host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 # URLCHECK=on in the config also runs the URL checker, SANDBOX=on sandboxd
-# and its two images (compose profiles).
+# and its two images, AI=on the model server (compose profiles);
+# AI_GPU=nvidia gives the model server the GPU (compose.gpu.yml).
 dc() {
-	local profile=()
+	local profile=() files=(-f "$(host_path "$DEPLOY/compose.yml")")
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^URLCHECK=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile=(--profile urlcheck)
 	fi
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^SANDBOX=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile scripts)
 	fi
+	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
+')" = on ]; then
+		profile+=(--profile ai)
+		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
+')" = nvidia ]; then
+			files+=(-f "$(host_path "$DEPLOY/compose.gpu.yml")")
+		fi
+	fi
 	# ${a[@]+…}: an empty array under `set -u` is an error in macOS's bash 3.2.
-	docker compose -f "$(host_path "$DEPLOY/compose.yml")" --env-file "$(host_path "$ENV_FILE")" ${profile[@]+"${profile[@]}"} "$@"
+	docker compose "${files[@]}" --env-file "$(host_path "$ENV_FILE")" ${profile[@]+"${profile[@]}"} "$@"
 }
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
@@ -518,6 +532,83 @@ cmd_update() {
 	cmd_up
 }
 
+# ---- self-hosted AI (QĐ-20, docs/adr-002-ai-engine.md) -------------------
+# The model answering investigations by default: small enough to sit whole
+# in a 4 GB laptop GPU with an 8k context (ADR-002 §2.1b). Week 10 compares
+# others; any Ollama tag works: ./server/atp.sh ai setup <tag>.
+AI_DEFAULT_MODEL=llama3.2:3b
+
+# env_set KEY VALUE: replace the key's line in the config, or append it.
+env_set() {
+	local tmp; tmp=$(mktemp)
+	{ grep -vE "^$1=" "$ENV_FILE" || true; } >"$tmp"
+	printf '%s=%s
+' "$1" "$2" >>"$tmp"
+	cat "$tmp" >"$ENV_FILE"; rm -f "$tmp"
+}
+
+ai_model() { local m; m=$(env_get LLM_MODEL | tr -d '
+'); echo "${1:-${m:-$AI_DEFAULT_MODEL}}"; }
+
+cmd_ai() {
+	need_env; need docker "https://docs.docker.com/get-docker/"
+	local sub="${1:-status}"; shift || true
+	case "$sub" in
+		setup)
+			local model; model=$(ai_model "${1:-}")
+			local current; current=$(env_get LLM_PROVIDER | tr -d '
+')
+			if [ -n "$current" ] && [ "$current" != openai-compatible ] && [ -n "$(env_get LLM_API_KEY | tr -d '
+')" ]; then
+				warn "this replaces the server's AI key for $current with the local model (organizations' own keys stay)"
+			fi
+			env_set AI on
+			env_set LLM_PROVIDER openai-compatible
+			env_set LLM_BASE_URL http://ollama:11434/v1
+			env_set LLM_MODEL "$model"
+			# Ollama ignores the key, but the server key is what makes "use the
+			# server's AI" available to organizations (QĐ-18).
+			env_set LLM_API_KEY local-ollama
+			if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+				env_set AI_GPU nvidia
+				say "NVIDIA GPU found: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1)"
+			else
+				env_set AI_GPU none
+				warn "no NVIDIA GPU answered nvidia-smi — the model runs on the CPU (slow)"
+			fi
+			say "AI=on, model $model in $ENV_FILE — next: $0 ai pull, then $0 up"
+			;;
+		pull)
+			local model; model=$(ai_model "${1:-}")
+			say "downloading $model into the ollama volume (the only step that uses the internet)"
+			dc run --rm ollama-pull "$model"
+			;;
+		status)
+			[ "$(env_get AI | tr -d '
+')" = on ] || { warn "AI is off — run: $0 ai setup"; return 1; }
+			say "models on this server:"; dc exec -T ollama ollama list
+			say "loaded now (PROCESSOR shows GPU or CPU):"; dc exec -T ollama ollama ps
+			if [ "$(env_get AI_GPU | tr -d '
+')" = nvidia ]; then
+				dc exec -T ollama nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv 					|| warn "the GPU is not visible inside the container — see server/README.md, Self-hosted AI"
+			fi
+			;;
+		try)
+			local model; model=$(ai_model "${1:-}")
+			say "one answer from $model with timings (eval rate = tokens/s)"
+			dc exec -T ollama ollama run --verbose "$model" 				'In one sentence: why would a Playwright locator.click time out after 30000ms?'
+			;;
+		bench)
+			local model; model=$(ai_model "${1:-}"); shift || true
+			say "replaying the investigation agent with $model (ai-engine/, report in ai-engine/results/)"
+			# A throwaway Python container on ainet: it reaches ollama and nothing
+			# else; the harness is stdlib only, so nothing is installed.
+			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w 				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.bench 				--base-url http://ollama:11434/v1 --model "$model" --out results "$@"
+			;;
+		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model]" ;;
+	esac
+}
+
 cmd_reset() {
 	need_env
 	warn "This stops ATP and DELETES every run, result, account and backup volume on this machine."
@@ -544,8 +635,9 @@ case "${1:-help}" in
 	ca) shift; cmd_ca "$@" ;;
 	firewall) cmd_firewall ;;
 	update) cmd_update ;;
+	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac
