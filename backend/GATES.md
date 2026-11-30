@@ -223,6 +223,8 @@ nhỏ giữa các server S3 — vd R2 region `auto` — chỉ lộ ra ở đó);
 (§11.5). "Queue không khả dụng" đọc là *worker không khả dụng* vì queue của P1
 là bảng Postgres — queue chết = DB chết = kịch bản DB.
 
+**30-11-2026 — CI đỏ ở `TestKillAPIMidBatchThenReplay`** (main sau PR #25): đếm 425 event đã commit, replay báo 450 trùng. Không phải mất hay ghi đôi dữ liệu — bước cuối (mỗi sequence đúng một lần) vẫn đúng: một batch đã gửi `COMMIT` tới Postgres ngay trước khi api bị kill vẫn commit *sau* lúc test đếm, trên backend còn sống lâu hơn tiến trình. Sửa ở test: `h.Terminate(api)` trước khi đếm, như kịch bản worker (27/28-09). Chạy 8 lần liền trên PG 17 cục bộ: 8/8 đạt (race hiếm, nên đây là bằng chứng yếu; căn cứ chính là lý do ở trên).
+
 ## T2 — load §14.2 ⏳ 17-09-2026: dashboard ✅, resolver p99 ✅, ingest 100 đồng thời ✗ trên laptop
 
 **Harness `test/load/`** (chung `test/harness/` với T1): binary thật, Postgres thật,
