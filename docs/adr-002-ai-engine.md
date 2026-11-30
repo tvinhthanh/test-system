@@ -1,6 +1,6 @@
 # ADR-002: AI Engine — tìm failure tương tự theo nghĩa, RAG cho investigation, đo được trước khi tin
 
-**Status:** Hướng đi **Accepted** (chủ dự án 30-11-2026: phát triển tiếp repo này, 3 tháng 12-2026 → 02-2027 dồn vào AI). Thiết kế dưới đây **Proposed** — từng lát chuyển sang "đã build" ở SPEC §0.5 khi có bằng chứng trong `backend/GATES.md`.
+**Status:** Hướng đi **Accepted** (chủ dự án 30-11-2026: phát triển tiếp repo này, 3 tháng 12-2026 → 02-2027 dồn vào AI); sửa cùng ngày: model **tự host trên máy chủ** (Ollama trong compose), Python chỉ chạy offline. Thiết kế dưới đây **Proposed** — từng lát chuyển sang "đã build" ở SPEC §0.5 khi có bằng chứng trong `backend/GATES.md`.
 **Date:** 2026-11-30
 **Deciders:** Chủ dự án (tvinhthanh)
 **Tương ứng SPEC:** QĐ-20 (§1.18c). Mở rộng QĐ-4 (§1.4, §1.4.1), giữ nguyên QĐ-15 điều kiện 1–5 và QĐ-18.
@@ -26,32 +26,40 @@
 
 ## 2. Decision
 
-### 2.1 Ranh giới: Go giữ dữ liệu, Python chỉ tính toán
+### 2.1 Ranh giới: model tự host trên máy chủ, Go giữ dữ liệu, Python chỉ offline
+
+Chủ dự án muốn **tự host AI trên máy chủ của mình** (30-11). Vì vậy đường chạy thật không có bước nào cần Python: model chạy trong một model server, Go gọi nó bằng HTTP.
 
 ```text
-                         ┌──────────── mạng nội bộ, không ra internet ────────────┐
-dashboard ─► api (Go) ─► triage ─► query (SQL: pgvector + full-text, RRF)        │
-                 │           │                                                     │
-                 │           └─► platform/aiengine ──HTTP──► ai-engine (Python)    │
-                 │                                            embed / rerank       │
-                 │                                            (không DB, không key)│
-                 └─► platform/llm ──► provider cloud  hoặc  Ollama/vLLM local ◄────┘
+máy chủ (server/atp.sh, compose)            ┌──── mạng ainet: internal, không ra internet ────┐
+dashboard ─► api / worker (Go)                                                                │
+               ├─► query: SQL pgvector + full-text, RRF  (Postgres 17 + pgvector)             │
+               ├─► platform/embed ──HTTP /v1/embeddings──────► ollama  (model embedding)      │
+               ├─► platform/llm   ──HTTP /v1/chat/completions► ollama  (model sinh câu trả lời)│
+               └─► platform/embed ──HTTP /rerank (tùy chọn)──► tei     (cross-encoder)        │
+                                                             └────────────────────────────────┘
+ai-engine/ (Python) — không deploy: harness đánh giá, golden set, benchmark, fine-tune sau này;
+                      chạy trên máy dev/CI, gọi api và ollama như một khách.
 ```
 
-- **`ai-engine/` (Python, mới)** là service tính toán **không trạng thái**: `POST /embed`, `POST /rerank`, `GET /healthz`, `GET /models`. Không có chuỗi kết nối DB, không có key provider, không gọi ra internet; model tải sẵn vào image hoặc volume lúc build. Tenant không đi qua nó — nó nhận đoạn text đã redact và trả vector/điểm.
+- **Ollama là model server**, chạy cùng compose trên máy chủ (service `ollama`, profile `ai`, volume giữ model). Nó vừa sinh câu trả lời vừa embed, cả hai qua API tương thích OpenAI. Nếu có GPU NVIDIA thì compose cấp GPU; không có thì chạy CPU, chậm hơn — tuần 1 và tuần 10 đo thật.
+- **LLM:** Go gọi qua `LLM_PROVIDER=openai-compatible` + `LLM_BASE_URL=http://ollama:11434/v1` đã có (QĐ-18). Không cần code mới cho đường này.
+- **Embedding:** client mới `platform/embed` nói `/v1/embeddings` chuẩn OpenAI, nên Ollama, vLLM, Text Embeddings Inference hay gateway công ty đều thay được bằng cấu hình.
+- **Rerank (tùy chọn):** service `tei` (Hugging Face Text Embeddings Inference, có `/rerank` cho cross-encoder), chỉ thêm ở tuần 7 nếu E05 cho thấy có lợi.
 - **Vector nằm trong chính Postgres 17 bằng `pgvector`**, bảng do `triage` sở hữu, có `project_id NOT NULL`, mọi truy vấn lọc `project_id` trước. Purge project/run xóa vector cùng đường purge hiện có — không có index thứ hai để quên xóa.
-- **Truy xuất là SQL trong `query`**: ứng viên từ vector (HNSW, cosine) + ứng viên từ full-text (`tsvector` trên error + stack đã chuẩn hóa) → trộn bằng Reciprocal Rank Fusion → (tùy chọn) `ai-engine /rerank` trên top-k. `query` đã là chỗ đọc xuyên domain cho investigation.
-- **LLM local không đi qua Python.** Ollama/vLLM nói giao thức OpenAI; Go gọi thẳng qua `LLM_PROVIDER=openai-compatible` đã có. Thêm một hop Python chỉ để chuyển tiếp là thêm một chỗ hỏng.
-- **Đánh giá và thí nghiệm là Python offline** (`ai-engine/benchmarks`, `ai-engine/experiments`): đọc một bản export đã redact, gọi api/ai-engine như khách, ghi kết quả. Không chạy trong request của người dùng.
+- **Truy xuất là SQL trong `query`**: ứng viên từ vector (HNSW, cosine) + ứng viên từ full-text (`tsvector` trên error + stack đã chuẩn hóa) → trộn bằng Reciprocal Rank Fusion → (tùy chọn) rerank top-k. `query` đã là chỗ đọc xuyên domain cho investigation.
+- **Model server không có dữ liệu, không có tenant.** Nó nhận đoạn text đã redact và trả vector/điểm/câu trả lời; không có chuỗi kết nối DB, không key, mạng `ainet` không ra internet. Model được kéo về một lần lúc cài (`atp.sh ai pull <model>`, chỉ lệnh này mở đường ra ngoài), sau đó chạy kín.
+- **`ai-engine/` (Python) chỉ offline**: `datasets/`, `benchmarks/`, `experiments/`, sau này fine-tune. Đọc bản export đã redact, gọi api và ollama như khách, ghi kết quả. Không nằm trong compose, không bao giờ nằm trên đường request của người dùng. Đây là phần chiếm phần lớn công sức AI của 3 tháng.
 
 **Vì sao không làm khác:**
 
 | Phương án | Bỏ vì |
 |---|---|
+| Service Python trên đường request để embed/rerank | Ollama và TEI đã có sẵn các API đó; thêm một service phải deploy, bảo mật, theo dõi mà không thêm năng lực nào |
 | Python sở hữu retrieval + có DB riêng | Hai service ghi cùng một nghiệp vụ, phá §6.9 (một module một chủ); tenant isolation và purge phải viết lại lần hai bằng ngôn ngữ khác |
 | Vector DB riêng (Qdrant, Weaviate…) | Thêm một datastore phải backup, TLS, purge, cross-tenant test. Quy mô (≤ vài trăm nghìn failure một organization) vừa HNSW của pgvector |
 | Viết lại backend sang Python | Không có lý do kỹ thuật; mất test kiến trúc, tenant walk, gate T0–T4 đã đạt |
-| Embedding qua API cloud | Stack trace rời server ngay cả khi organization chọn "không gửi ra ngoài"; model nhỏ chạy CPU đủ cho đoạn text ≤ 2 KB |
+| Embedding qua API cloud | Stack trace rời server, trái mục tiêu tự host; model embedding nhỏ chạy CPU đủ cho đoạn text ≤ 2 KB |
 
 ### 2.2 Embed cái gì
 
@@ -80,10 +88,11 @@ Luật cũ giữ nguyên làm đường không-AI: khớp chính xác vẫn th�
 
 ### 2.4 Công tắc và triển khai
 
-- `AI_ENGINE=off|on` (mặc định `off`). `off`: mọi thứ chạy như hôm nay, `similar_failures` khớp chính xác. `on` cần `AI_ENGINE_URL` + `AI_ENGINE_TOKEN`; thiếu thì api không khởi động (cùng kiểu `OAUTH_*`).
+- `EMBED=off|on` (mặc định `off`). `off`: mọi thứ chạy như hôm nay, `similar_failures` khớp chính xác. `on` cần `EMBED_BASE_URL` + `EMBED_MODEL`; thiếu thì api không khởi động (cùng kiểu `OAUTH_*`). `RERANK_URL` tùy chọn.
+- LLM local không có công tắc mới: người vận hành đặt `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL=http://ollama:11434/v1`, `LLM_MODEL=<model>` như QĐ-18.
 - Compose: image Postgres đổi sang bản có `pgvector` (`pgvector/pgvector:pg17`), migration `CREATE EXTENSION IF NOT EXISTS vector`. Bản cài đã có dữ liệu: `atp.sh update` đổi image, dữ liệu giữ nguyên.
-- Service `ai-engine` ở profile `ai` (như `sandboxd` ở `scripts`), mạng `ainet` `internal: true` chỉ api + worker thấy.
-- Chỉ `platform/aiengine` được gọi `ai-engine` (test kiến trúc), HTTP qua `platform/outbound`.
+- Service `ollama` (và `tei` nếu bật rerank) ở profile `ai` (như `sandboxd` ở `scripts`), mạng `ainet` `internal: true` chỉ api + worker thấy. `atp.sh ai up|pull|status` bật profile, kéo model, báo model nào đang có và có GPU không.
+- Chỉ `platform/embed` và `platform/llm` được gọi model server (test kiến trúc), HTTP qua `platform/outbound`.
 - Embed chạy ở worker (queue `triage.embed`, sau resolve identity), không trong request ingest. Backfill theo lô, có trần mỗi phút.
 
 ### 2.5 Nhãn: phân biệt "được chấp nhận" với "đã xác nhận"
@@ -138,17 +147,17 @@ E04 hoặc E05 chỉ được bật mặc định khi, trên tập vàng `confir
 
 | Tuần | Bắt đầu | Lát | Xong khi |
 |---|---|---|---|
-| 1 | 30-11 | Khung `ai-engine/` (FastAPI, uv, Dockerfile, CI lint + test); chạy thử investigation với Ollama qua `openai-compatible` | Investigation `done` với model local; lỗi schema ghi lại |
+| 1 | 30-11 | Ollama trên máy chủ (service `ollama`, profile `ai`, `atp.sh ai`); chạy investigation với model local qua `openai-compatible`; khung `ai-engine/` offline (uv, pytest, CI lint) | Investigation `done` với model local; lỗi schema, latency, RAM/VRAM ghi lại |
 | 2 | 07-12 | Harness đánh giá + golden set v0 (≥ 30 case) | E01, E02 có số trên cùng tập |
 | 3 | 14-12 | Golden set ≥ 60; E03 | Bảng E01–E03 có khoảng tin cậy |
-| 4 | 21-12 | `/embed` + pgvector + migration + backfill job | Vector cho mọi failure của project mẫu; purge xóa vector (test) |
+| 4 | 21-12 | `platform/embed` (Ollama `/v1/embeddings`) + pgvector + migration + backfill job | Vector cho mọi failure của project mẫu; purge xóa vector (test) |
 | 5 | 28-12 | `similar_failures` vector, tenant walk cho tool mới | E04 có số; Recall@5/MRR |
 | 6 | 04-01 | Full-text + RRF | E05 không rerank |
-| 7 | 11-01 | `/rerank` cross-encoder | E05 đầy đủ; latency từng bước |
+| 7 | 11-01 | Rerank cross-encoder qua service `tei` | E05 đầy đủ; latency từng bước |
 | 8 | 18-01 | Luật dùng kết quả ngữ nghĩa có ngưỡng hiệu chỉnh; nhãn §2.5 vào knowledge entry | Đường không-AI cũng hưởng retrieval |
 | 9 | 25-01 | Hiệu chỉnh confidence (ECE), `known_issues` | Reliability diagram trong báo cáo |
 | 10 | 01-02 | Benchmark inference: 2–3 model local × quantization trên máy thật | Bảng latency/VRAM/chất lượng |
-| 11 | 08-02 | Bảo mật (redaction test, mạng `ainet`, test kiến trúc), compose profile `ai`, tài liệu vận hành | Gate cho `AI_ENGINE=on` trong `GATES.md` |
+| 11 | 08-02 | Bảo mật (redaction test, mạng `ainet`, test kiến trúc), GPU trong compose, tài liệu vận hành `atp.sh ai` | Gate cho `EMBED=on` và profile `ai` trong `GATES.md` |
 | 12 | 15-02 | Báo cáo kỹ thuật + demo | `docs/ai-engine-report.md` với đủ E01–E05 |
 
 **Để sau, có điều kiện:** index mã nguồn (`code_context`) — cần quyết định kết nối repository và quyền riêng tư; phân tích ảnh khi fail — cần quyết định riêng về gửi ảnh cho model (§1.4.1 đã cấm ở MVP); fine-tune — chỉ khi có ≥ vài nghìn nhãn `confirmed`, không trước.
@@ -156,10 +165,10 @@ E04 hoặc E05 chỉ được bật mặc định khi, trên tập vàng `confir
 ## 5. Consequences
 
 - **Tốt:** "failure này giống lần nào trước" chạy được với lỗi khác chữ nhưng cùng nguyên nhân; organization có đường hoàn toàn nội bộ (embed local + LLM local); mọi tuyên bố về chất lượng AI có bảng số tái lập được.
-- **Chi phí:** thêm một ngôn ngữ (Python) vào CI và image; Postgres cần extension; máy chạy LLM local cần GPU hoặc chấp nhận chậm — **chưa biết cấu hình máy mục tiêu**, nên tuần 1 và tuần 10 đo thật trước khi chọn model.
+- **Chi phí:** máy chủ phải chứa thêm model (vài GB đĩa, RAM/VRAM theo model); Postgres cần extension; Python chỉ vào CI cho phần offline, không vào image deploy; máy chạy LLM local cần GPU hoặc chấp nhận chậm — **chưa biết cấu hình máy chủ**, nên tuần 1 và tuần 10 đo thật trước khi chọn model.
 - **Rủi ro:** tập vàng nhỏ dễ cho kết luận sai — chặn bằng khoảng tin cậy và cổng §3.4; dữ liệu pilot thật có thể ít trong 3 tháng — case tổng hợp bù nhưng báo cáo tách riêng; model local nhỏ có thể không theo được schema JSON nghiêm — tuần 1 đo, `llm.Validate` vẫn chặn câu trả lời sai hình.
 - **Không đổi:** AI chỉ đề xuất, người duyệt (QĐ-4); `TriageEvent` là nguồn sự thật của TTRC; dữ liệu gửi ra provider chỉ khi người bấm (QĐ-15); host provider cố định trong code (QĐ-18).
 
 ## 6. Hệ quả tới văn bản khi build
 
-Mỗi lát cập nhật trong cùng commit: SPEC §0.5 + §1.18c, `backend/GATES.md` (bằng chứng), `openapi.yaml` (nếu DTO investigation đổi), `.env.example` (`AI_ENGINE*`), `backend/deploy` compose, `README.md`, `ai-engine/README.md`.
+Mỗi lát cập nhật trong cùng commit: SPEC §0.5 + §1.18c, `backend/GATES.md` (bằng chứng), `openapi.yaml` (nếu DTO investigation đổi), `.env.example` (`EMBED*`, `RERANK_URL`, ví dụ `LLM_*` cho Ollama), `backend/deploy` compose (profile `ai`), `server/atp.sh` + `server/README.md` (lệnh `ai`), `README.md`, `ai-engine/README.md`.

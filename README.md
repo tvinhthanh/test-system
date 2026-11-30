@@ -10,7 +10,7 @@ Nền tảng tổng hợp và triage kết quả test E2E, reporter-first cho Pl
 |---|---|
 | Spec | **v3.58** (30-11-2026) — 20 ADR đã chốt, 65 phát hiện N đã xử lý; tiến độ build ở [`SPEC.md` §0.5](SPEC.md) |
 | Đã build | **P1-min** (ingest, identity, flaky, triage, dashboard, reporter, deploy), **P2 Test Management** (case/suite/requirement/plan/execution, release gate, importer CSV + JUnit, ROI), RBAC 6 role, member ba tầng, MFA, OAuth, mời qua email, tự đăng ký có duyệt, **Start testing**, **Auto test** (có bước kiểm tra accessibility, tốc độ, bảo mật; ma trận trình duyệt × thiết bị; load test có chứng minh sở hữu; chạy dự án Playwright hoặc script k6 của team trong sandbox — QĐ-19), URL check, AI của 8 nhà cung cấp, **AI failure investigation** (agent có trần + đường luật không cần key) |
-| Đang làm | **AI Engine** (QĐ-20, 30-11-2026 → 21-02-2027): tìm failure tương tự theo nghĩa bằng pgvector, LLM local, đánh giá E01–E05 trước khi bật — [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md) |
+| Đang làm | **AI Engine** (QĐ-20, 30-11-2026 → 21-02-2027): tìm failure tương tự theo nghĩa bằng pgvector, model tự host trên máy chủ (Ollama), đánh giá E01–E05 trước khi bật — [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md) |
 | Gate kỹ thuật | T0 T1 T3 T4 ✅ · T2 T5 còn phần cần server (soak 24–72 h, ingest 100 đồng thời) · pentest chưa làm — [`backend/GATES.md`](backend/GATES.md) |
 | Identity | precision **1,0000** · recall **0,9920** trên corpus tổng hợp (§9.6) |
 
