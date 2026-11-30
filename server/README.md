@@ -102,6 +102,35 @@ Run `bash server/atp.sh restart` after changing the key. The worker sends
 the test type, the tester's description and, with URL checks on, the page's
 structure to Anthropic; nothing is sent until a tester asks for drafts.
 
+## Self-Hosted AI (QĐ-20)
+
+Optional. Runs the model on this machine with Ollama, so investigations and
+AI drafts never send anything to a cloud provider
+([ADR-002](../docs/adr-002-ai-engine.md)).
+
+```bash
+bash server/atp.sh ai setup          # AI=on, default model llama3.2:3b, AI_GPU from nvidia-smi
+bash server/atp.sh ai pull           # download the model (the only step that uses the internet)
+bash server/atp.sh up                # start the stack with the ollama service
+bash server/atp.sh ai status         # models present, loaded on GPU or CPU, GPU memory
+bash server/atp.sh ai try            # one answer with timings: "eval rate" is tokens/s
+bash server/atp.sh ai bench          # replay the investigation agent on ai-engine's smoke cases
+```
+
+Another model: `ai setup <tag>` then `ai pull`, `restart`. Sizing for a 4 GB
+GPU (ADR-002 §2.1b): 3–4B models at 4-bit fit whole; 7–8B spill onto the CPU
+and slow down sharply. Ollama sits on the internal `ainet` network with the
+api and worker only; `ai pull` uses a separate one-off container with
+egress.
+
+**GPU on Windows.** Docker Desktop with the WSL 2 backend and a current
+NVIDIA driver passes the GPU through; `ai status` shows `GPU` under
+PROCESSOR and the card's memory. If it shows `CPU` or the GPU query fails,
+fall back: install Ollama for Windows directly, set `AI=off` and
+`LLM_BASE_URL=http://host.docker.internal:11434/v1` in `backend/deploy/.env`,
+and block port 11434 from the network in Windows Firewall (Ollama has no
+authentication).
+
 ## Auto Test, Site Scans And Runs From CI (QĐ-16)
 
 Needs `URLCHECK=on`: cases run in browser sessions of the `checker`

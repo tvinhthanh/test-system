@@ -87,6 +87,7 @@ checker/             Chromium headless sau proxy chặn SSRF — URL check (QĐ-
 sandbox/             Image Playwright cho script của team và bài e2e của sandboxd (QĐ-19 tầng 4); sandboxd ở backend/cmd/sandboxd
 frontend/            dashboard Vue 3 + Tailwind + shadcn-vue (PLAN.md, API_CONTRACT.md)
 prototype/identity/  thuật toán test identity §9, có loader Playwright thật
+ai-engine/           đánh giá AI offline (QĐ-20): harness replay investigation agent, case smoke, metric — không deploy
 docs/                ADR-001, ADR-002 (AI Engine), thiết kế AI investigation, so sánh đối thủ, kịch bản demo, ghi chú hợp đồng OpenAPI
 .github/workflows/   CI: Go trên Postgres 17 (+ -race cho identity), restore drill, govulncheck, image, npm, e2e compose
 ```

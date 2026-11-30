@@ -1,0 +1,13 @@
+# Added by server/atp.sh when AI_GPU=nvidia (QĐ-20): gives the ollama
+# service the host's NVIDIA GPU. Needs the NVIDIA driver on the host; on
+# Windows, Docker Desktop with the WSL 2 backend passes the GPU through.
+# Check with: ./server/atp.sh ai status
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

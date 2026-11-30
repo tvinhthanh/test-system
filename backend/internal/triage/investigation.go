@@ -277,10 +277,10 @@ func (s *service) runInvestigation(ctx context.Context, job queue.Job) error {
 	turns := 0
 	input, output := 0, 0
 	_, _ = q.Exec(ctx, `UPDATE ai_investigations SET status='investigating',provider=$2,model=$3,key_source=$4,started_at=coalesce(started_at,now()),tool_count=1 WHERE id=$1`, in.ID, acct.Provider, acct.Model, source)
-	for turns < 4 {
+	for turns < investigationMaxTurns {
 		turns++
-		prompt, _ := json.Marshal(map[string]any{"observations": observed, "instruction": "Request one allowed tool or finish with one source-backed hypothesis."})
-		res, err := s.llm.JSON(ctx, llm.Request{Account: acct, System: investigationSystem, User: string(prompt), Schema: investigationSchema, MaxTokens: 2000})
+		prompt, _ := json.Marshal(map[string]any{"observations": observed, "instruction": investigationInstruction})
+		res, err := s.llm.JSON(ctx, llm.Request{Account: acct, System: investigationSystem, User: string(prompt), Schema: investigationSchema, MaxTokens: investigationMaxTokens})
 		if err != nil {
 			if job.Attempts < job.MaxAttempts {
 				return err
@@ -306,7 +306,7 @@ func (s *service) runInvestigation(ctx context.Context, job queue.Job) error {
 			}
 			evidence, _ := json.Marshal(a.Evidence)
 			var hypID string
-			err = q.QueryRow(ctx, `INSERT INTO ai_hypotheses(project_id,test_result_id,category,confidence,evidence,suggested_action,model,prompt_version,investigation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'investigation-v1',$8) RETURNING id`, in.ProjectID, in.ResultID, a.Category, a.Confidence, evidence, cut(a.SuggestedAction, 1000), res.ServedBy(acct.Model), in.ID).Scan(&hypID)
+			err = q.QueryRow(ctx, `INSERT INTO ai_hypotheses(project_id,test_result_id,category,confidence,evidence,suggested_action,model,prompt_version,investigation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, in.ProjectID, in.ResultID, a.Category, a.Confidence, evidence, cut(a.SuggestedAction, 1000), res.ServedBy(acct.Model), investigationPromptVersion, in.ID).Scan(&hypID)
 			if err != nil {
 				return err
 			}
@@ -321,8 +321,8 @@ func (s *service) runInvestigation(ctx context.Context, job queue.Job) error {
 			_, err = q.Exec(ctx, `UPDATE ai_investigations SET status='done',hypothesis_id=$2,model=$3,turn_count=$4,tool_count=$5,input_tokens=$6,output_tokens=$7,finished_at=now() WHERE id=$1`, in.ID, hypID, res.ServedBy(acct.Model), turns, toolCount, input, output)
 			return err
 		}
-		key := map[string]string{"stable_history": "stableHistory", "compare_last_pass": "stableHistory", "triage_history": "triageHistory"}[a.Tool]
-		if key == "" || toolCount >= 6 {
+		key := investigationTools[a.Tool]
+		if key == "" || toolCount >= investigationMaxTools {
 			return fail("The AI requested an unavailable evidence tool.")
 		}
 		obs := all[key]
@@ -385,6 +385,21 @@ func cut(s string, n int) string {
 	}
 	return s[:n]
 }
+
+// The agent's contract. ai-engine/contracts/investigation-v1.json is a copy
+// the offline evaluation (QĐ-20) replays against local models; a test fails
+// when the two differ (UPDATE_CONTRACT=1 rewrites the copy).
+const (
+	investigationPromptVersion = "investigation-v1"
+	investigationInstruction   = "Request one allowed tool or finish with one source-backed hypothesis."
+	investigationMaxTurns      = 4
+	investigationMaxTools      = 6
+	investigationMaxTokens     = 2000
+)
+
+// investigationTools maps a tool the model may request to the evidence key
+// it reads (compare_last_pass is answered from the same history).
+var investigationTools = map[string]string{"stable_history": "stableHistory", "compare_last_pass": "stableHistory", "triage_history": "triageHistory"}
 
 const investigationSystem = `You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history) or finish. Never invent evidence. Return exactly the requested JSON.`
 

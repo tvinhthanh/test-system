@@ -9,6 +9,9 @@
 #   reporter  npm ci · test · npm audit
 #   frontend  npm ci · typecheck · unit · build (bundle gate) · npm audit
 #   sandbox   sandboxd on real Docker: Playwright + k6 scripts, the refusals (QĐ-19)
+#   ai-engine the offline AI harness (QĐ-20): unit tests, smoke cases rebuilt
+#             and unchanged; the agent contract it replays is checked on the
+#             Go side (TestInvestigationContract)
 #
 # test/load and test/soak are manual (LOAD_TEST=1 / SOAK_TEST=1): their
 # numbers only mean something on a quiet, known machine.
@@ -36,6 +39,7 @@ jobs:
         run: |
           bash -n server/atp.sh
           bash server/tests/doctor.sh
+          bash server/tests/ai.sh
 
   backend:
     runs-on: ubuntu-24.04
@@ -204,6 +208,23 @@ jobs:
       - name: sandboxd log on failure
         if: failure()
         run: cat "${{ runner.temp }}/sandboxd-e2e.log" || true
+
+  ai-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: ai-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest -v
+      - name: smoke cases match their builder
+        run: |
+          python datasets/smoke/build.py
+          git diff --exit-code -- datasets/smoke/failures.jsonl
 
   frontend:
     runs-on: ubuntu-24.04

@@ -1,0 +1,87 @@
+{
+  "firstTool": "failure_context",
+  "firstToolKey": "failureContext",
+  "instruction": "Request one allowed tool or finish with one source-backed hypothesis.",
+  "maxTokens": 2000,
+  "maxTools": 6,
+  "maxTurns": 4,
+  "promptVersion": "investigation-v1",
+  "schema": {
+    "additionalProperties": false,
+    "properties": {
+      "action": {
+        "enum": [
+          "call_tool",
+          "finish"
+        ],
+        "type": "string"
+      },
+      "category": {
+        "enum": [
+          "app_bug",
+          "test_bug",
+          "flaky_timing",
+          "env_infra",
+          "env_data",
+          "dependency_external",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "confidence": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number"
+      },
+      "evidence": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "fact": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "fact"
+          ],
+          "type": "object"
+        },
+        "maxItems": 10,
+        "type": "array"
+      },
+      "suggestedAction": {
+        "maxLength": 1000,
+        "type": "string"
+      },
+      "tool": {
+        "enum": [
+          "",
+          "stable_history",
+          "compare_last_pass",
+          "triage_history"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "action",
+      "tool",
+      "category",
+      "confidence",
+      "evidence",
+      "suggestedAction"
+    ],
+    "type": "object"
+  },
+  "system": "You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history) or finish. Never invent evidence. Return exactly the requested JSON.",
+  "tools": {
+    "compare_last_pass": "stableHistory",
+    "stable_history": "stableHistory",
+    "triage_history": "triageHistory"
+  }
+}
