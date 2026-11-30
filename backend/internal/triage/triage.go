@@ -183,6 +183,9 @@ type Service interface {
 	SaveEmbedding(ctx context.Context, projectID, resultID, model string, doc FailureDocument, vec []float32) error
 	EmbeddedDocument(ctx context.Context, projectID, resultID, model string) (string, error)
 	NearestFailures(ctx context.Context, projectID, excludeResultID, model string, vec []float32, limit int) ([]Neighbor, error)
+	// HybridFailures fuses the nearest vectors with the best full-text
+	// matches of text by reciprocal rank (week 6, migration 0054).
+	HybridFailures(ctx context.Context, projectID, excludeResultID, model string, vec []float32, text string, limit int) ([]HybridNeighbor, error)
 	// EmbedPending embeds up to limit failed results without a vector for
 	// the configured model (WithEmbeddings); 0 without one.
 	EmbedPending(ctx context.Context, src FailureSource, limit int) (int, error)

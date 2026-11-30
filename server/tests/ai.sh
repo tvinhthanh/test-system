@@ -80,6 +80,11 @@ PATH="$nogpu" bash "$script" ai bench qwen2.5:3b --repeat 3 >/dev/null 2>&1 || f
 grep -q 'run --rm --network atp_ainet .*python -m atp_ai.bench --base-url http://ollama:11434/v1 --model qwen2.5:3b --out results --repeat 3' "$log" || fail "bench: $(cat "$log")"
 pass "bench runs the harness on ainet with the model and extra args"
 
+: >"$log"
+PATH="$nogpu" bash "$script" ai retrieval >/dev/null 2>&1 || fail "retrieval"
+grep -q 'run --rm --network atp_ainet .*python -m atp_ai.retrieval --docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model bge-m3' "$log" || fail "retrieval: $(cat "$log")"
+pass "retrieval uses the configured embedding model on ainet"
+
 # A .env saved with Windows line endings (CRLF): every value ends in \r,
 # which the script must strip before comparing (a week 1 regression).
 : >"$log"

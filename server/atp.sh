@@ -27,6 +27,7 @@
 #   ai pull [model] | ai status | ai try [model]
 #   ai bench [model] [args…]        replay the investigation agent on ai-engine's smoke cases
 #                                   against the local model; report in ai-engine/results/
+#   ai retrieval [model]            text vs vector vs hybrid on ai-engine's retrieval set
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
 # Requirements: docker (with compose v2; the dashboard is built in a Node
@@ -610,7 +611,15 @@ cmd_ai() {
 			# else; the harness is stdlib only, so nothing is installed.
 			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w 				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.bench 				--base-url http://ollama:11434/v1 --model "$model" --out results "$@"
 			;;
-		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model]" ;;
+		retrieval)
+			local emb; emb="${1:-$(env_get EMBED_MODEL | tr -d '\r')}"
+			[ -n "$emb" ] || die "no embedding model: run $0 ai setup, or name one"
+			say "retrieval with $emb (ai-engine/datasets/retrieval-v0, report in ai-engine/results/)"
+			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w \
+				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.retrieval \
+				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results
+			;;
+		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model]" ;;
 	esac
 }
 
@@ -643,6 +652,6 @@ case "${1:-help}" in
 	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac

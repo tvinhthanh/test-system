@@ -16,6 +16,27 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 6 — hybrid: full-text + vector, trộn RRF, 01-12-2026
+
+Migration 0054: cột `doc_tsv` (`to_tsvector('simple', …)`, GIN) cạnh vector, chỉ khi bảng có (pgvector). `triage.HybridFailures`: top 20 theo vector + top 20 theo full-text (OR các từ của document, `ts_rank_cd`), trộn bằng reciprocal rank fusion (k = 60); khoảng cách cosine tính cho cả ứng viên chỉ đến từ chữ. `semanticFailures` giữ ứng viên khi cosine ≥ 0,80, hoặc khi nằm trong top 5 theo chữ và cosine ≥ 0,60. Luật không đổi (vẫn hành động ở cosine ≥ 0,85).
+
+**Đo truy xuất** (`ai-engine/atp_ai/retrieval.py`) trên `retrieval-v0`: 34 failure **tổng hợp**, 12 nguyên nhân, document do chính `triage.BuildFailureDocument` sinh (`cmd/evalrules -docs`, `TestRetrievalDocs` giữ file khớp):
+
+| Cách | Truy vấn | Recall@5 | MRR | P@1 |
+|---|---:|---:|---:|---:|
+| exact (khớp câu lỗi chuẩn hóa — production hôm nay) | 34 | 0.00 | 0.00 | 0.00 |
+| text (BM25, xấp xỉ full-text của Postgres) | 34 | 0.63 | 0.60 | 0.41 |
+| vector, hybrid | — | chưa đo: cần Ollama (`./server/atp.sh ai retrieval`) | | |
+
+Đọc cho đúng: exact = 0 **do cách soạn tập** — trong mỗi nguyên nhân, câu lỗi được viết khác nhau có chủ đích; dữ liệu thật có nhiều lỗi trùng nguyên văn, nơi exact vẫn đúng. Con số chỉ nói: khi câu chữ khác, khớp y hệt không giúp gì, và chữ chung đã tìm lại được khoảng 6/10. Phần text ở đây là BM25 bằng Python, **không** phải `ts_rank_cd` của server.
+
+| Phần | Kiểm bằng |
+|---|---|
+| Hybrid trên pgvector: ứng viên chỉ gần về vector và ứng viên chỉ chung từ (selector) đều về, có hạng và khoảng cách; không có chữ thì chỉ nửa vector | `TestFailureEmbeddingsAgainstPostgres` — **chỉ CI** |
+| `cmd/evalrules -docs`, file document của tập truy xuất khớp worker | `TestDocs`, `TestRetrievalDocs` |
+| Tokenizer, BM25, RRF, Recall@k/MRR/P@1, khóa lỗi, tập truy xuất (mỗi nguyên nhân một category, document không lộ email) | `python -m unittest` (21 test) |
+| `atp.sh ai retrieval` chạy harness trên `ainet` với model embedding đã cấu hình | `server/tests/ai.sh` |
+
 ## QĐ-20 tuần 4 lát B — embed trong worker, failure gần nghĩa vào investigation, 01-12-2026
 
 | Phần | Kiểm bằng |

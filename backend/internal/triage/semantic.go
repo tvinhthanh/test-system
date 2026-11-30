@@ -52,6 +52,10 @@ const (
 	// are dropped before anyone sees them.
 	semanticFetch         = 20
 	semanticMinSimilarity = 0.80
+	// A full-text hit (week 6: same selector, same error code) is kept at a
+	// lower cosine when it ranks among the first few on words.
+	semanticTextTop           = 5
+	semanticTextMinSimilarity = 0.60
 	// The rules act on a group only from this similarity (ADR-002 §2.3: the
 	// threshold is to be calibrated on the evaluation set once real
 	// confirmed failures exist — until then deliberately strict).
@@ -153,15 +157,15 @@ func (s *service) semanticFailures(ctx context.Context, projectID, resultID stri
 	if ok, err := s.EmbeddingsAvailable(ctx); err != nil || !ok {
 		return nil
 	}
+	doc, err := BuildFailureDocument(raw)
+	if err != nil {
+		return nil
+	}
 	vec, err := s.storedVector(ctx, projectID, resultID)
 	if err != nil {
 		return nil
 	}
 	if vec == nil {
-		doc, err := BuildFailureDocument(raw)
-		if err != nil {
-			return nil
-		}
 		vecs, err := s.embed.Embed(ctx, []string{doc.Text})
 		if err != nil || len(vecs) != 1 {
 			return nil
@@ -169,14 +173,15 @@ func (s *service) semanticFailures(ctx context.Context, projectID, resultID stri
 		vec = vecs[0]
 		_ = s.SaveEmbedding(ctx, projectID, resultID, s.embed.Model(), doc, vec)
 	}
-	near, err := s.NearestFailures(ctx, projectID, resultID, s.embed.Model(), vec, semanticFetch)
+	near, err := s.HybridFailures(ctx, projectID, resultID, s.embed.Model(), vec, doc.Text, semanticFetch)
 	if err != nil || len(near) == 0 {
 		return nil
 	}
 	sim := map[string]float64{}
 	ids := make([]string, 0, len(near))
 	for _, n := range near {
-		if 1-n.Distance >= semanticMinSimilarity {
+		cos := 1 - n.Distance
+		if cos >= semanticMinSimilarity || (n.TextRank >= 1 && n.TextRank <= semanticTextTop && cos >= semanticTextMinSimilarity) {
 			sim[n.ResultID] = 1 - n.Distance
 			ids = append(ids, n.ResultID)
 		}

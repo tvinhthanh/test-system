@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -53,5 +54,50 @@ func TestSyntheticSet(t *testing.T) {
 	}
 	if strings.Contains(out.String(), `"status":"error"`) {
 		t.Errorf("a synthetic case did not parse as evidence:\n%s", out.String())
+	}
+}
+
+func TestDocs(t *testing.T) {
+	in := `{"id":"a","evidence":{"failureContext":{"result":{"displayName":"t"},"attempts":[{"status":"failed","message":"Error: password=hunter2 Timeout 30000ms"}]}}}`
+	var out bytes.Buffer
+	if n, err := docs(strings.NewReader(in), &out); err != nil || n != 1 {
+		t.Fatalf("docs = %d, %v", n, err)
+	}
+	var d docLine
+	if err := json.Unmarshal(out.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.ID != "a" || len(d.SHA256) != 64 || !strings.Contains(d.Text, "Timeout #ms") || strings.Contains(d.Text, "hunter2") {
+		t.Errorf("doc = %+v", d)
+	}
+}
+
+// ai-engine/datasets/retrieval-v0/docs.jsonl is what the worker would embed
+// for each failure of the retrieval set; the server runs the evaluation
+// without Go, so the file is committed and must match.
+// UPDATE_DOCS=1 go test ./cmd/evalrules -run TestRetrievalDocs rewrites it.
+func TestRetrievalDocs(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "ai-engine", "datasets", "retrieval-v0")
+	f, err := os.Open(filepath.Join(dir, "failures.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var want bytes.Buffer
+	if _, err := docs(f, &want); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "docs.jsonl")
+	if os.Getenv("UPDATE_DOCS") == "1" {
+		if err := os.WriteFile(path, want.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (UPDATE_DOCS=1 writes it)", err)
+	}
+	if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want.Bytes()) {
+		t.Fatalf("%s differs from the worker's documents: UPDATE_DOCS=1 go test ./cmd/evalrules -run TestRetrievalDocs", path)
 	}
 }

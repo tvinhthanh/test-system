@@ -86,6 +86,35 @@ func TestFailureEmbeddingsAgainstPostgres(t *testing.T) {
 		t.Errorf("purging project A touched project B: %+v", got)
 	}
 
+	// Hybrid (0054): r7 is near in vector space and shares no word; r8 is
+	// far but carries the same selector. Both come back; r8 only through
+	// its words, with its cosine distance computed all the same.
+	saveDoc := func(result, text string, v ...float32) {
+		t.Helper()
+		if err := svc.SaveEmbedding(ctx, pA, result, "hyb", triage.FailureDocument{Text: text, SHA256: sha('c')}, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveDoc(r7, "error: expect toBeVisible failed on the order summary panel", 1, 0.02, 0)
+	saveDoc(r8, "error: locator.click timeout waiting for getByTestId('checkout-btn')", 0.3, 1, 0)
+	hy, err := svc.HybridFailures(ctx, pA, "", "hyb", []float32{1, 0, 0}, "TimeoutError waiting for getByTestId('checkout-btn') to be visible", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranks := map[string]triage.HybridNeighbor{}
+	for _, n := range hy {
+		ranks[n.ResultID] = n
+	}
+	if n, ok := ranks[r7]; !ok || n.VectorRank != 1 {
+		t.Errorf("r7 = %+v, want vector rank 1", n)
+	}
+	if n, ok := ranks[r8]; !ok || n.TextRank != 1 || n.Distance < 0.5 || n.RRF <= 0 {
+		t.Errorf("r8 = %+v, want text rank 1 with a large cosine distance", n)
+	}
+	if hy2, err := svc.HybridFailures(ctx, pA, "", "hyb", []float32{1, 0, 0}, "", 10); err != nil || len(hy2) != 2 {
+		t.Errorf("no text: %d candidates, %v (want the vector half alone)", len(hy2), err)
+	}
+
 	// Bad input never reaches SQL.
 	for name, err := range map[string]error{
 		"zero dims": svc.SaveEmbedding(ctx, pA, r1, "m", doc, nil),
@@ -107,6 +136,8 @@ const (
 	r4 = "a0000000-0000-4000-8000-000000000004"
 	r5 = "a0000000-0000-4000-8000-000000000005"
 	r6 = "a0000000-0000-4000-8000-000000000006"
+	r7 = "a0000000-0000-4000-8000-000000000007"
+	r8 = "a0000000-0000-4000-8000-000000000008"
 )
 
 func sha(c byte) string {
