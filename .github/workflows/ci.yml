@@ -224,7 +224,8 @@ jobs:
       - name: smoke cases match their builder
         run: |
           python datasets/smoke/build.py
-          git diff --exit-code -- datasets/smoke/failures.jsonl
+          python datasets/synthetic-v0/build.py
+          git diff --exit-code -- datasets/
 
   frontend:
     runs-on: ubuntu-24.04

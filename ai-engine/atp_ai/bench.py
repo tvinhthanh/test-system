@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import sys
 import time
@@ -46,6 +47,10 @@ def summarize(cases: list[dict[str, Any]], outcomes: list[Outcome]) -> dict[str,
     seconds = [o.seconds for o in done]
     turns = [t for o in outcomes for t in o.turns if t.completion_tokens and t.seconds > 0]
     low, high = bootstrap_ci(gold, pred)
+    confusion: dict[str, dict[str, int]] = {}
+    for g, p in zip(gold, pred, strict=True):
+        row = confusion.setdefault(g, {})
+        row[p or "error"] = row.get(p or "error", 0) + 1
     return {
         "cases": len(outcomes),
         "done": len(done),
@@ -63,18 +68,35 @@ def summarize(cases: list[dict[str, Any]], outcomes: list[Outcome]) -> dict[str,
             sum(t.completion_tokens for t in turns) / sum(t.seconds for t in turns) if turns else 0.0
         ),
         "promptTokensMax": max((t.prompt_tokens for o in outcomes for t in o.turns), default=0),
+        # gold category -> predicted category ("error" when no hypothesis) -> count
+        "confusion": confusion,
     }
+
+
+def dataset_labels(cases: list[dict[str, Any]]) -> list[str]:
+    """Where the cases come from; "synthetic" scores are never quality (ADR-002 §3.1)."""
+    return sorted({c.get("label", "unlabelled") for c in cases})
+
+
+def write_report(report: dict[str, Any], out: Path) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    name = "-".join(str(report[k]).replace("/", "_").replace(":", "_") for k in ("experiment", "model"))
+    path = out / f"{name}-{report['at'].replace(':', '')}.json"
+    path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="atp_ai.bench", description=__doc__.split("\n\n")[0])
     ap.add_argument("--base-url", required=True, help="OpenAI-compatible base URL, e.g. http://ollama:11434/v1")
     ap.add_argument("--model", required=True)
-    ap.add_argument("--api-key", default="local")
+    ap.add_argument("--api-key", default=os.environ.get("ATP_AI_API_KEY", "local"),
+                    help="default: $ATP_AI_API_KEY (keeps a cloud key out of the process list), else 'local'")
     ap.add_argument("--cases", type=Path, default=Path("datasets/smoke/failures.jsonl"))
     ap.add_argument("--contract", default="investigation-v1")
     ap.add_argument("--repeat", type=int, default=1, help="run every case this many times")
     ap.add_argument("--out", type=Path, default=Path("results"))
+    ap.add_argument("--experiment", default="E03", help="name in the report: E02 cloud model, E03 local model")
     args = ap.parse_args(argv)
 
     contract = contract_mod.load(args.contract)
@@ -91,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = summarize(cases, outcomes)
     report = {
-        "experiment": "E03-smoke",
+        "experiment": args.experiment,
+        "datasetLabels": dataset_labels(cases),
         "model": args.model,
         "baseUrl": args.base_url,
         "contract": contract.prompt_version,
@@ -102,10 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         "summary": summary,
         "outcomes": [asdict(o) for o in outcomes],
     }
-    args.out.mkdir(parents=True, exist_ok=True)
-    safe = args.model.replace("/", "_").replace(":", "_")
-    path = args.out / f"bench-{safe}-{report['at'].replace(':', '')}.json"
-    path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path = write_report(report, args.out)
     print(json.dumps(summary, indent=2))
     print(f"report: {path}")
     return 0 if summary["done"] else 1
