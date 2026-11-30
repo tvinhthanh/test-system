@@ -1,6 +1,6 @@
 # Automation Testing Platform — Spec hợp nhất
 
-> **Phiên bản:** v3.57 · **Ngày:** 07-11-2026 · **Tóm tắt:** P1-min + P2 Test Management + Auto test đã build, nằm trên `main` (tiến độ §0.5); 19 ADR đã chốt (§1); **04–07-11 (QĐ-19):** mọi loại test có phiên chạy được theo bốn tầng và có giao diện: bước `check_accessibility` / `check_performance` / `check_security`, ma trận Chromium/Firefox/WebKit × desktop/phone/tablet, load test chỉ vào host đã chứng minh sở hữu, và dự án Playwright hoặc script k6 của team chạy trong container sandbox (`sandboxd`, bật bằng `SANDBOX=on`; CI job `sandbox` chạy nó trên Docker thật); gate kỹ thuật T0 T1 T3 T4 ✅, T2 T5 chờ server (§14.1); identity precision 1,0000 · recall 0,9920 (§9.6); 65 phát hiện N (§0.2). **07-11:** kết quả sandbox có checkpoint trong lúc retry import JUnit, nên lỗi tạm thời không chạy script lần hai.
+> **Phiên bản:** v3.58 · **Ngày:** 30-11-2026 · **Tóm tắt:** **30-11 (QĐ-20, [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md)):** 3 tháng tới (12-2026 → 02-2027) dồn vào AI Engine — tìm failure tương tự theo nghĩa (pgvector trong Postgres hiện có, hybrid + rerank), LLM local qua `openai-compatible`, service Python `ai-engine/` chỉ tính toán (embed/rerank, không DB, không key), và tập đánh giá E01–E05 làm **trước** mọi tính năng; hướng đi chốt, thiết kế Proposed. AI failure investigation (QĐ-4, §1.4.1) đã build 11-11 (PR #21/#24), kèm đường luật không cần key. P1-min + P2 Test Management + Auto test đã build, nằm trên `main` (tiến độ §0.5); 19 ADR đã chốt (§1); **04–07-11 (QĐ-19):** mọi loại test có phiên chạy được theo bốn tầng và có giao diện: bước `check_accessibility` / `check_performance` / `check_security`, ma trận Chromium/Firefox/WebKit × desktop/phone/tablet, load test chỉ vào host đã chứng minh sở hữu, và dự án Playwright hoặc script k6 của team chạy trong container sandbox (`sandboxd`, bật bằng `SANDBOX=on`; CI job `sandbox` chạy nó trên Docker thật); gate kỹ thuật T0 T1 T3 T4 ✅, T2 T5 chờ server (§14.1); identity precision 1,0000 · recall 0,9920 (§9.6); 65 phát hiện N (§0.2). **07-11:** kết quả sandbox có checkpoint trong lúc retry import JUnit, nên lỗi tạm thời không chạy script lần hai.
 >
 > <details><summary>Trạng thái đầy đủ của v3.53 (01-11)</summary>
 >
@@ -108,6 +108,8 @@ QĐ-7 → QĐ-10 đã được **chủ dự án duyệt ngày 25-08-2026**. QĐ-
 | **Tên người giữ quyền kill gate** | **Trước ngày bắt đầu Phase 0** | §1.6 |
 | **Ngày bắt đầu Phase 0** | Trước khi dùng mốc tuần 1–6 | §4.3, §5.6 |
 | ~~P1-min hay P1-full~~ | **Đã chốt P1-min** (QĐ-11, 11-09-2026). Còn mở: có lên P1-full không — chỉ xét sau Gate-0 PASS | §1.11, §4.4 |
+| **Máy chạy LLM local** (GPU, VRAM, hay chỉ CPU) | Trước tuần 10 của QĐ-20 (01-02-2027); tuần 1 đo trên máy đang có | §1.18c, ADR-002 §4 |
+| **Dữ liệu pilot có vào tập đánh giá không** | Trước khi đưa failure thật của partner vào `ai-engine/datasets/` — cần partner đồng ý bằng văn bản | ADR-002 §3.1 |
 
 > Không cần trì hoãn phỏng vấn Phase 0 chỉ vì chưa chọn P1-min/P1-full. Mục tiêu của Phase 0 chính là tạo dữ liệu để quyết định phạm vi build có đáng đầu tư hay không.
 
@@ -173,6 +175,8 @@ Một chỗ trả lời "plan tới đâu rồi". Con số và lệnh tái lập
 | Tự đăng ký có duyệt role (QĐ-17, ADR-001 phương án A `join_org`) | ✅ **26-10** (PR #9): hàng chờ `access_requests` (0035), `GET …/access-requests` + `POST …/{id}/decide` ở ba tầng sau `member.manage`, audit `access_request.*`; ✅ **29-10** (N65): `POST /v1/session/signup` luôn `202`, link `/signup#<token>` 24 giờ (`signup_requests`, 0044), `POST /v1/session/signup/complete` tạo tài khoản đã verify + yêu cầu; `SIGNUP=on` cần `MAIL=smtp`; ✅ **30-10**: trang `/signup` (xin + đặt mật khẩu từ link), link "Ask to join" trên trang đăng nhập, mục "Requests to join" trên Members; luật owner áp cả cho role người xin. Lát `create_org` chưa làm | `internal/authz/signup.go`, `cmd/api/access_requests.go`, `cmd/api/signup_test.go`, tenant walk |
 | Key của mọi nhà cung cấp AI (QĐ-18) | ✅ **31-10**: `platform/llm` có bảng 8 provider (Anthropic qua SDK; OpenAI, Google, xAI, Mistral, DeepSeek, Groq, OpenRouter qua Chat Completions trên `platform/outbound` — thêm `Send`) + endpoint `openai-compatible` của người vận hành (`LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`); câu trả lời kiểm theo schema ở `llm.Validate`; kiểm key bằng danh sách model (không tốn token), lùi về completion nhỏ nhất khi không đọc được; `ErrQuota` → `AI_KEY_NO_CREDIT`; key dán nhầm provider bị từ chối; `ai_settings.provider` (0045), `case_suggestions.provider` (0045), `auto_drafts.provider` (0046); trang AI settings chọn provider, tự nhận provider theo phần đầu key, gõ model id | `internal/platform/llm` (chat_test, providers_test, schema_test; `LLM_LIVE_HOSTS=1`: 8 host thật trả lời key giả là `ErrKey`), `internal/aisuggest` (TestProviders), `cmd/api/ai_test.go` (TestAISettingsAnyProvider), `frontend/tests/start-testing.test.ts`, chạy thật bằng Playwright |
 | Bước kiểm tra, ma trận trình duyệt, load test, script trong sandbox (QĐ-19 tầng 1–4) | ✅ **04–07-11** — giao diện đã có ba check step và note, bộ chọn Chromium/Firefox/WebKit × desktop/phone/tablet, ownership + load test, và upload/list/detail cho Playwright/k6. Tầng 4 nhận `.tar.gz`, chạy mỗi lần trong container `internal` riêng qua forwarder tới đúng host; không capability, rootfs chỉ đọc, uid 10001, có trần RAM/CPU/PID/thời gian; k6 cần ownership. Kết quả, timeout và log tail hiện trên Script runs, báo cáo JUnit liên kết Test runs; checkpoint 0050 cho phép retry import mà không chạy script lần hai. `SANDBOX=off` ẩn upload nhưng giữ kết quả cũ. | `checker/test/inspect.test.mjs`, `checker/test/engines.test.mjs`, `checker/test/load.test.mjs`; `internal/autotest`; `internal/platform/sandbox`; `cmd/sandboxd`; `cmd/api`; `sandbox/test/e2e.sh`; frontend unit + fixture route/workflow checks; tenant walk |
+| AI failure investigation (QĐ-4, §1.4.1) | ✅ **11-11** (PR #21; PR #24 18-11: investigation cùng ngày hiện trên mọi result cùng lỗi, migration 0052): `triage` (0051 `ai_investigations`, `ai_investigation_steps`), agent có trần 4 lượt / 6 tool / 3 phút, tool chỉ đọc `failure_context` `stable_history` `compare_last_pass` `triage_history`; không có key thì luật cố định (`RulesModel`) ra cùng dạng hypothesis; thẻ AI investigation trên Result detail, Accept/Reject sinh `TriageEvent`. Chưa: `text_artifact`, evaluation gate | `backend/GATES.md` mục AI failure investigation, `internal/triage`, `cmd/api/tenant_walk_test.go` |
+| AI Engine — failure tương tự theo nghĩa, LLM local, đánh giá E01–E05 (QĐ-20) | ⏳ **30-11**: hướng đi chốt, thiết kế Proposed, lộ trình 12 tuần 30-11-2026 → 21-02-2027; chưa có code | [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md) |
 
 Cross-tenant walk (§14.3) nay phân loại 70 route và đi 55 route tài nguyên (27-09: 2 route OAuth miễn vì là điều hướng ẩn danh, có test riêng; route member ba tầng, fixture `userId`/`workspaceId`/`organizationId`; route MFA và `member-scopes` miễn vì chỉ theo người dùng, có test riêng) với 3 principal lạ mỗi route; `test/arch` xác nhận `testmgmt` chỉ import `identity` + `platform/*` (gate đọc Intelligence Plane qua interface `Evidence` do `cmd/api` nối vào `query`).
 
@@ -226,7 +230,7 @@ Wedge 12 tháng đầu: **"Bộ nhớ dài hạn cho bộ test E2E của bạn"*
 
 ### 1.4 QĐ-4 — AI Triage v0 vào Phase 1.5 ✅ CHỐT
 
-> **Thiết kế triển khai Proposed (11-11-2026):** [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md) khóa state machine, evidence tools, schema, API, quyền, ngân sách và evaluation gate. Thiết kế giữ `triage` là module sở hữu `AiHypothesis`; chưa đánh dấu đã build.
+> **Đã build 11-11-2026** (PR #21, sửa ở PR #24; migration 0051, 0052) theo [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md): state machine, evidence tools, schema, API, quyền, ngân sách. Khác thiết kế: có thêm đường **luật không cần key AI** (`triage/rules.go`; `similar_failures` khớp chính xác error đã chuẩn hóa; confidence hiệu chỉnh theo tỉ lệ accept); `text_artifact` chưa build; evaluation gate (cuối §1.4.1) chưa chạy — QĐ-20 (§1.18c) làm nó thành lát đầu tiên.
 
 Phạm vi v0 (cố ý hẹp):
 
@@ -252,7 +256,7 @@ Phạm vi v0 (cố ý hẹp):
 
 #### 1.4.1 Thiết kế AI Failure Investigation Agent — Proposed 11-11-2026
 
-> Bản chi tiết và các DTO mẫu: [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md). Mục này là contract chuẩn trong spec; trạng thái **Proposed**, chưa được tính là đã build trong §0.5.
+> Bản chi tiết và các DTO mẫu: [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md). Mục này là contract chuẩn trong spec; **đã build 11-11-2026** trừ `text_artifact` và evaluation gate (ghi chú đầu §1.4, hàng tương ứng ở §0.5).
 
 **Quyết định module:** workflow investigation nằm trong `internal/triage`, không tạo domain `investigation` song song. `triage` đã sở hữu `TriageEvent` và `AiHypothesis` (§6.9.5); chia workflow sang module khác sẽ tạo hai chủ sở hữu cho cùng một nghiệp vụ. Implementation được phép tách thành các file/package `internal` bên trong `triage`, nhưng chỉ phơi qua `triage.Service`.
 
@@ -711,6 +715,25 @@ Biên triển khai     Caddy (TLS, phục vụ `frontend/dist`, proxy `/v1`) tr�
 **Điều kiện ràng buộc:** tầng 1 không chạy code của người dùng, nên được làm ngay. Tầng 3 và 4 làm server bắn tải hoặc chạy code lạ, nên không lên nếu thiếu chứng minh quyền sở hữu (tầng 3) hoặc sandbox (tầng 4). Hai thứ đó là điều kiện để làm, không phải tính năng thêm sau. Kiểm tra bảo mật ở tầng 1 không phải pentest; `note` nói rõ điều đó.
 
 **Hệ quả tới văn bản:** §0.5 (bảng P2), `openapi.yaml` (`AutoStep.do` thêm 3 action, `AutoStepResult.note`; tầng 2: `variants` trên tạo run và `AutoRun`, `variant` trên run case, ảnh chụp và apply-heal; tầng 3: +5 operation ownership và load-runs; tầng 4: +3 operation script-runs, schema `ScriptRun`), `deploy/routes.txt`, `.env.example` + compose (`CHECKER_BROWSERS`, `LOAD_MAX_VUS`, `LOAD_MAX_SECONDS`, `CHECKER_LOADS`; tầng 4: `SANDBOX`, `SANDBOX_TOKEN`, `SCRIPT_MAX_SECONDS`, `SANDBOX_*`, service `sandboxd` profile `scripts`, mạng `sbxapi`/`sbxegress`), `server/atp.sh` (profile `scripts`, sinh `SANDBOX_TOKEN`), CI (job `sandbox`, `-race` cho sandbox), `sandbox/README.md`, `checker/README.md`, `HUONG_DAN_SU_DUNG.md` và `frontend/PLAN.md` (giao diện tiers 1–4 và bằng chứng kiểm tra).
+
+### 1.18c QĐ-20 — AI Engine: failure tương tự theo nghĩa, RAG cho investigation, đo trước khi tin ✅ CHỐT hướng đi · thiết kế Proposed *(chủ dự án quyết 30-11-2026: phát triển tiếp repo này, 3 tháng dồn vào AI)*
+
+**Bối cảnh:** investigation (§1.4.1) và đường luật đã build, nhưng `similar_failures` chỉ khớp chính xác error đã chuẩn hóa — hai lỗi cùng nguyên nhân khác timeout hay selector không gặp nhau; chưa có tập đánh giá nào để biết AI có hơn luật; organization không muốn gửi stack trace ra ngoài chỉ còn luật. Chi tiết, phương án bị loại và lý do: [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md).
+
+**Quyết định:**
+
+1. **Go giữ dữ liệu, tenant, quyền, purge; Python chỉ tính toán.** `ai-engine/` (Python) là service không trạng thái: embed, rerank, healthz — không DB, không key provider, không ra internet, mạng `internal`. Chỉ `platform/aiengine` gọi nó (test kiến trúc).
+2. **Vector trong Postgres 17 bằng `pgvector`**, bảng do `triage` sở hữu, `project_id NOT NULL`, purge theo đường hiện có. Không vector DB riêng.
+3. **Truy xuất là SQL trong `query`:** vector (HNSW) + full-text, trộn RRF, rerank tùy chọn. Đưa vào investigation bằng cách nâng cấp tool `similar_failures` — không thêm vòng agent. Luật vẫn là đường không-AI; khớp chính xác vẫn thắng.
+4. **LLM local qua `LLM_PROVIDER=openai-compatible` đã có** (Ollama/vLLM), không qua Python.
+5. **Chỉ embed text đã redact** (error chuẩn hóa, ≤ 8 frame stack của test, tên test, environment); không ảnh, log thô, header, cookie. Embedding chạy local.
+6. **Nhãn bốn mức** — `confirmed` (`RESOLVED` có category, hoặc nhãn tập vàng) > `accepted` > `marked` > `rejected`; chỉ `confirmed` làm đáp án đánh giá. Được accept không phải bằng chứng nguyên nhân.
+7. **Đánh giá là lát đầu tiên:** golden set ≥ 60 case, chia theo thời gian, năm thí nghiệm E01 luật · E02 cloud · E03 local · E04 local + vector · E05 local + hybrid + rerank; chỉ số và khoảng tin cậy ở ADR-002 §3.
+8. **Công tắc `AI_ENGINE=off|on`**, mặc định `off`; `on` mà thiếu `AI_ENGINE_URL`/`AI_ENGINE_TOKEN` thì api không khởi động.
+
+**Điều kiện ràng buộc:** QĐ-4 (AI chỉ đề xuất, người duyệt, guardrail ≥ 30 quyết định), QĐ-15 điều kiện 1–5 và QĐ-18 giữ nguyên. Bật mặc định chỉ khi trên tập `confirmed` không tổng hợp: macro-F1 ≥ E01 + 0,10, unsupported-claim ≤ 5 %, p95 investigation ≤ 60 s trên máy mục tiêu. Index mã nguồn, phân tích ảnh, fine-tune: để sau, mỗi thứ cần quyết định riêng (ADR-002 §4).
+
+**Hệ quả tới văn bản:** §0.3 (máy chạy LLM, dữ liệu pilot), §0.5 (hàng QĐ-20), README; khi build: `backend/GATES.md`, `.env.example` (`AI_ENGINE*`), compose (image pgvector, profile `ai`), `ai-engine/README.md`, `openapi.yaml` nếu DTO investigation đổi.
 
 ### 1.19 Phụ lục — 5 câu hỏi mở của v3.0, đã chốt
 
