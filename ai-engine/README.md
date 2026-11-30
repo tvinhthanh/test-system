@@ -17,7 +17,11 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 | `atp_ai/contract.py` | Kiểm câu trả lời như server: hình dạng (như `llm.Validate`) và ý nghĩa (category hợp lệ, evidence chỉ trích nguồn đã quan sát) |
 | `atp_ai/metrics.py` | accuracy, macro-F1, percentile, khoảng tin cậy bootstrap 95 % |
 | `atp_ai/bench.py` | CLI: chạy mọi case, in từng dòng, ghi báo cáo JSON vào `results/` |
-| `datasets/smoke/` | 8 failure **tổng hợp** viết tay (`build.py` sinh `failures.jsonl`). Chỉ để biết model chạy được agent hay không — **không phải golden set**, điểm trên nó không bao giờ được báo là chất lượng |
+| `atp_ai/score.py` | Chấm một file dự đoán làm ở nơi khác — E01: luật, do `backend/cmd/evalrules` chạy trên cùng case |
+| `atp_ai/compare.py` | Bảng Markdown đặt các báo cáo cạnh nhau (dán vào `backend/GATES.md`) |
+| `atp_ai/casegen.py` | Hàm viết case đúng hình evidence của server |
+| `datasets/smoke/` | 8 failure **tổng hợp** viết tay. Chỉ để biết model chạy được agent hay không |
+| `datasets/synthetic-v0/` | 32 failure **tổng hợp** (8 smoke + 24), 3–5 mỗi category, mỗi case có `note` giải thích nhãn. Nhiều case cố ý không lộ category qua câu lỗi. Dùng để so E01–E05 trên cùng đầu vào; **không phải golden set**, điểm trên nó không bao giờ được báo là chất lượng |
 
 Chỉ dùng thư viện chuẩn của Python ≥ 3.11: harness chạy trong container
 `python:3.12-slim` tạm trên mạng `ainet` của máy chủ, mạng đó không có internet
@@ -42,6 +46,28 @@ python -m unittest -v                      # test harness, không cần model
 python datasets/smoke/build.py             # sinh lại failures.jsonl sau khi sửa build.py
 ```
 
+## Thí nghiệm (ADR-002 §3.2)
+
+Cùng một file case cho mọi thí nghiệm; báo cáo ghi `experiment`, `model`, `datasetLabels`.
+
+```bash
+# E01 — luật hiện tại (cần Go; không cần model)
+cd backend && go run ./cmd/evalrules ../ai-engine/datasets/synthetic-v0/failures.jsonl > ../ai-engine/results/rules.jsonl
+cd ../ai-engine && python -m atp_ai.score --experiment E01     --cases datasets/synthetic-v0/failures.jsonl --predictions results/rules.jsonl
+
+# E02 — agent + model cloud (key trong biến môi trường, không trên dòng lệnh)
+#   PowerShell: $env:ATP_AI_API_KEY = "sk-..."     cmd: set ATP_AI_API_KEY=sk-...
+python -m atp_ai.bench --experiment E02 --base-url https://api.openai.com/v1 --model <model>     --cases datasets/synthetic-v0/failures.jsonl
+
+# E03 — agent + model local, trên máy chủ
+./server/atp.sh ai bench llama3.2:3b --experiment E03 --cases datasets/synthetic-v0/failures.jsonl
+
+# Bảng so sánh
+python -m atp_ai.compare results/E01-*.json results/E02-*.json results/E03-*.json
+```
+
+E02 gửi nội dung 32 case **tổng hợp** tới nhà cung cấp — không có dữ liệu thật nào trong đó.
+
 ## Đọc báo cáo
 
 `summary` trong `results/bench-<model>-<thời điểm>.json`:
@@ -53,6 +79,7 @@ python datasets/smoke/build.py             # sinh lại failures.jsonl sau khi s
 | `accuracy`, `macroF1`, `macroF1CI95` | So với `expected` của case; case lỗi tính là sai. Với 8 case tổng hợp, khoảng tin cậy rất rộng — đó là ý của nó |
 | `secondsP50`, `secondsP95` | Thời gian một investigation (mọi lượt). Trần của server: 3 phút |
 | `completionTokensPerSecond` | Token sinh ra / thời gian gọi, **gồm** cả xử lý prompt — thấp hơn "eval rate" của `ai try` |
+| `confusion` | nhãn đúng → nhãn dự đoán → số case (`error` khi không ra kết luận) |
 | `promptTokensMax` | Prompt lớn nhất đã gửi; so với `OLLAMA_CONTEXT_LENGTH` (8192) — vượt thì Ollama cắt bớt prompt và model thấy thiếu evidence |
 
 `results/` không vào git. Kết quả đáng giữ được chép tay vào `backend/GATES.md`.

@@ -10,7 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from atp_ai import bench, contract
+from atp_ai import bench, compare, contract, score
 from atp_ai.metrics import accuracy, bootstrap_ci, macro_f1, percentile
 from atp_ai.replay import Endpoint, go_json, replay
 
@@ -146,12 +146,47 @@ class MetricsTest(unittest.TestCase):
         code = bench.main(["--base-url", s.endpoint.base_url, "--model", "test-model", "--out", str(out),
                            "--cases", str(ROOT / "datasets" / "smoke" / "failures.jsonl")])
         self.assertEqual(code, 0)
-        report = json.loads(sorted(out.glob("bench-*.json"))[-1].read_text(encoding="utf-8"))
-        for f in out.glob("bench-*.json"):
+        report = json.loads(sorted(out.glob("E03-test-model-*.json"))[-1].read_text(encoding="utf-8"))
+        for f in out.glob("*.json"):
             f.unlink()
         out.rmdir()
         self.assertEqual((report["summary"]["done"], report["summary"]["accuracy"]), (8, 1.0))
         self.assertEqual(report["summary"]["completionTokensPerSecond"] > 0, True)
+        self.assertEqual(report["datasetLabels"], ["synthetic"])
+        self.assertEqual(report["summary"]["confusion"]["test_bug"], {"test_bug": 2})
+
+
+SYNTHETIC = bench.load_cases(ROOT / "datasets" / "synthetic-v0" / "failures.jsonl")
+
+
+class ScoreTest(unittest.TestCase):
+    def test_synthetic_v0(self):
+        self.assertGreaterEqual(len(SYNTHETIC), 30)
+        self.assertEqual({c["expected"] for c in SYNTHETIC}, set(CONTRACT.categories))
+        self.assertTrue(all(c["label"] == "synthetic" and c["note"] for c in SYNTHETIC))
+        self.assertTrue({c["id"] for c in CASES} <= {c["id"] for c in SYNTHETIC})
+        statuses = {h["status"] for c in SYNTHETIC for h in c["evidence"]["stableHistory"]}
+        self.assertLessEqual(statuses, {"passed", "failed", "flaky_pass", "timed_out"})
+
+    def test_missing_and_failed_predictions_are_errors(self):
+        cases = SYNTHETIC[:3]
+        preds = [
+            {"id": cases[0]["id"], "status": "done", "category": cases[0]["expected"], "confidence": 0.6},
+            {"id": cases[1]["id"], "status": "error", "error": "bad evidence"},
+        ]
+        out = score.outcomes_from(cases, preds)
+        self.assertEqual([o.status for o in out], ["done", "error", "error"])
+        self.assertEqual([o.reason for o in out[1:]], ["producer", "missing"])
+        s = bench.summarize(cases, out)
+        self.assertAlmostEqual(s["accuracy"], 1 / 3)
+        with self.assertRaises(ValueError):
+            score.outcomes_from(cases, preds + preds[:1])
+
+    def test_compare_table(self):
+        s = bench.summarize(CASES, [score.outcomes_from(CASES, [])[0]])
+        text = compare.table([{"experiment": "E01", "model": "rules-v1", "datasetLabels": ["synthetic"], "summary": s, "cases": "x"}])
+        self.assertIn("| E01 | `rules-v1` | synthetic | 1 |", text)
+        self.assertIn("không phải chất lượng", text)
 
 
 if __name__ == "__main__":

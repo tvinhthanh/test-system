@@ -8,47 +8,11 @@ as quality. Rebuild with: python datasets/smoke/build.py
 
 from __future__ import annotations
 
-import json
+import sys
 from pathlib import Path
 
-COMMIT_OLD, COMMIT_NEW = "4b1e0c2", "9d7a3f1"
-
-
-def history(pattern: str, env: str = "staging", commit_split: int | None = None) -> list[dict]:
-    """Newest first. pattern: p = passed, f = failed, k = flaky (passed on retry)."""
-    status = {"p": "passed", "f": "failed", "k": "flaky"}
-    out = []
-    for i, ch in enumerate(pattern):
-        commit = COMMIT_NEW if commit_split is not None and i < commit_split else COMMIT_OLD
-        out.append({
-            "status": status[ch], "durationMs": 4200 + 37 * i, "branch": "main", "commitSha": commit,
-            "environment": env, "startedAt": f"2026-11-{28 - i // 2:02d}T0{i % 10}:15:00Z",
-        })
-    return out
-
-
-def case(cid: str, expected: str, title: str, file: str, message: str, stack: str,
-         hist: list[dict], env: str = "staging", attempts: int = 2, decisions: list | None = None,
-         note: str = "") -> dict:
-    tries = [{
-        "attempt": n, "status": "failed", "durationMs": 30500 if "Timeout" in message else 2100,
-        "artifacts": [], "message": message, "stack": stack,
-    } for n in range(attempts)]
-    return {
-        "id": cid,
-        "label": "synthetic",
-        "expected": expected,
-        "note": note,
-        "evidence": {
-            "failureContext": {
-                "result": {"displayName": title, "filePath": file, "finalStatus": "failed", "retries": attempts - 1},
-                "branch": "main", "commitSha": COMMIT_NEW, "environment": env, "attempts": tries,
-            },
-            "stableHistory": hist,
-            "triageHistory": decisions or [],
-        },
-    }
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from atp_ai.casegen import case, history, write  # noqa: E402
 
 CASES = [
     case("checkout-locator-renamed", "test_bug", "checkout › pays with saved card", "tests/checkout.spec.ts",
@@ -95,6 +59,4 @@ CASES = [
 ]
 
 if __name__ == "__main__":
-    out = Path(__file__).with_name("failures.jsonl")
-    out.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in CASES), encoding="utf-8", newline="\n")
-    print(f"{len(CASES)} cases -> {out}")
+    write(CASES, Path(__file__).with_name("failures.jsonl"))

@@ -16,6 +16,18 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 2 — E01 có số, tập tổng hợp v0, 01-12-2026
+
+`backend/cmd/evalrules` chạy đúng hàm luật của worker (`triage.InvestigateByRules`) trên evidence đọc từ file; `ai-engine` chấm (`atp_ai.score`) và đặt cạnh nhau (`atp_ai.compare`). Tập `ai-engine/datasets/synthetic-v0`: 32 case **tổng hợp** do cùng người viết luật soạn — thiên lệch đã biết, nên nhiều câu lỗi cố ý không lộ category.
+
+| Thí nghiệm | Model | Dữ liệu | Case | Ra kết luận | Accuracy | Macro-F1 [95 % CI] |
+|---|---|---|---:|---:|---:|---|
+| E01 | `rules-v1` | synthetic | 32 | 100 % | 0.56 | 0.50 [0.33, 0.66] |
+
+Đọc: luật trả `app_bug` cho 17/32 case (chỉ 5 case đúng là `app_bug`) — kể cả OOM của runner, browser thiếu trên image CI, dữ liệu staging bị xóa, tài khoản test bị khóa, CAPTCHA và script bên thứ ba. Lý do: mọi assertion (`expect(`, `toHave…`) rơi vào mẫu cuối là `app_bug`, và "fail từ một commit" cũng nghiêng về `app_bug`. `env_data` chỉ đúng 1/5, `dependency_external` 1/4, `unknown` 0/3. Đây là đường nền E02–E05 phải vượt; **không sửa luật để đẹp số trên tập này** (sẽ là học thuộc đề).
+
+Lệnh tái lập: `ai-engine/README.md` § Thí nghiệm. **Chưa có:** E02 (cần key cloud của chủ dự án), E03 (cần máy chủ), golden set thật (`confirmed`) — vẫn 0 case.
+
 ## QĐ-20 tuần 1 — model tự host trên máy chủ, 01-12-2026
 
 Máy chủ mục tiêu (ADR-002 §2.1b): ASUS Vivobook Pro 15, Ryzen 7, RTX 3050

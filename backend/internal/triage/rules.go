@@ -361,3 +361,23 @@ var suggestedActions = map[Category]string{
 	CategoryDependencyExternal: "Check the third-party service's status and limits; stub it in tests that do not need the real one.",
 	CategoryUnknown:            "Open the trace and screenshots of the last attempt; record the cause by hand once found.",
 }
+
+// RulesHypothesis is the rule set's conclusion, for the offline evaluation
+// (QĐ-20 E01, cmd/evalrules): the same function the worker runs, on
+// evidence read from a file instead of the database.
+type RulesHypothesis struct {
+	Category        Category       `json:"category"`
+	Confidence      float64        `json:"confidence"`
+	Evidence        []EvidenceFact `json:"evidence"`
+	SuggestedAction string         `json:"suggestedAction"`
+}
+
+// InvestigateByRules runs the rule set on evidence shaped like
+// query.InvestigationEvidence's.
+func InvestigateByRules(raw json.RawMessage) (RulesHypothesis, error) {
+	v, err := investigateByRules(raw)
+	if err != nil {
+		return RulesHypothesis{}, err
+	}
+	return RulesHypothesis{Category: v.Category, Confidence: v.Confidence, Evidence: v.Evidence, SuggestedAction: v.SuggestedAction}, nil
+}
