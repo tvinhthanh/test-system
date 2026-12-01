@@ -22,6 +22,7 @@ type service struct {
 	llm      InvestigatorLLM
 	q        *queue.Queue
 	embed    Embedder
+	rerank   Reranker
 }
 
 // New returns the Service over migrations/0008_triage.sql.

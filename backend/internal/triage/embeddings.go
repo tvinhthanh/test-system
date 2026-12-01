@@ -70,11 +70,11 @@ func (s *service) SaveEmbedding(ctx context.Context, projectID, resultID, model 
 		return ErrNoVectors
 	}
 	_, err = s.db.Q(ctx).Exec(ctx, `
-		INSERT INTO failure_embeddings (project_id, test_result_id, model, dim, doc_sha256, embedding, doc_tsv)
-		VALUES ($1, $2, $3, $4, $5, $6::public.vector, to_tsvector('simple', $7))
+		INSERT INTO failure_embeddings (project_id, test_result_id, model, dim, doc_sha256, embedding, doc_tsv, doc_text)
+		VALUES ($1, $2, $3, $4, $5, $6::public.vector, to_tsvector('simple', $7), $7)
 		ON CONFLICT (project_id, test_result_id, model) DO UPDATE
 		   SET dim = EXCLUDED.dim, doc_sha256 = EXCLUDED.doc_sha256, embedding = EXCLUDED.embedding,
-		       doc_tsv = EXCLUDED.doc_tsv, created_at = now()`,
+		       doc_tsv = EXCLUDED.doc_tsv, doc_text = EXCLUDED.doc_text, created_at = now()`,
 		projectID, resultID, model, len(vec), doc.SHA256, lit, doc.Text)
 	return err
 }
@@ -148,6 +148,7 @@ type HybridNeighbor struct {
 	VectorRank int     `json:"vectorRank"` // 1-based; 0 = not in the vector list
 	TextRank   int     `json:"textRank"`   // 1-based; 0 = no shared word
 	RRF        float64 `json:"rrf"`        // Σ 1/(rrfK + rank) over the lists it is in
+	Text       string  `json:"-"`          // the stored document (0055), for reranking
 }
 
 // rrfK is reciprocal rank fusion's constant (Cormack et al. use 60).
@@ -223,7 +224,7 @@ func (s *service) HybridFailures(ctx context.Context, projectID, excludeResultID
 		     SELECT test_result_id, coalesce(v.r, 0) AS vr, coalesce(t.r, 0) AS tr,
 		            coalesce(1.0 / ($8 + v.r), 0) + coalesce(1.0 / ($8 + t.r), 0) AS rrf
 		       FROM v FULL JOIN t USING (test_result_id))
-		SELECT fused.test_result_id::text, f.embedding OPERATOR(public.<=>) $4::public.vector, fused.vr, fused.tr, fused.rrf
+		SELECT fused.test_result_id::text, f.embedding OPERATOR(public.<=>) $4::public.vector, fused.vr, fused.tr, fused.rrf, f.doc_text
 		  FROM fused
 		  JOIN failure_embeddings f ON f.project_id = $1 AND f.test_result_id = fused.test_result_id AND f.model = $2
 		 ORDER BY fused.rrf DESC, fused.test_result_id
@@ -235,7 +236,7 @@ func (s *service) HybridFailures(ctx context.Context, projectID, excludeResultID
 	out := []HybridNeighbor{}
 	for rows.Next() {
 		var n HybridNeighbor
-		if err := rows.Scan(&n.ResultID, &n.Distance, &n.VectorRank, &n.TextRank, &n.RRF); err != nil {
+		if err := rows.Scan(&n.ResultID, &n.Distance, &n.VectorRank, &n.TextRank, &n.RRF, &n.Text); err != nil {
 			return nil, err
 		}
 		out = append(out, n)

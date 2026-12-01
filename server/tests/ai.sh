@@ -95,3 +95,18 @@ grep -q -- '--profile ai' "$log" && grep -q 'compose.gpu.yml' "$log" || fail "CR
 PATH="$nogpu" bash "$script" ai pull >/dev/null 2>&1 || fail "CRLF pull"
 grep -q 'ollama-pull llama3.2:3b$' "$log" && grep -q 'ollama-pull bge-m3$' "$log" || fail "CRLF .env: models carry a CR: $(cat -A "$log")"
 pass "a CRLF .env is read like an LF one"
+
+: >"$log"
+sed -i 's/^AI=.*/AI=on/' "$env"
+PATH="$nogpu" bash "$script" ai rerank on >/dev/null 2>&1 || fail "rerank on"
+grep -q 'run --rm tei-pull BAAI/bge-reranker-v2-m3 bge-reranker-v2-m3' "$log" || fail "rerank pull: $(cat "$log")"
+[ "$(value RERANK)" = on ] && [ "$(value RERANK_URL)" = http://tei:80 ] || fail "rerank on: config"
+: >"$log"
+PATH="$nogpu" bash "$script" down >/dev/null 2>&1
+grep -q -- '--profile rerank' "$log" || fail "RERANK=on: no rerank profile: $(cat "$log")"
+PATH="$nogpu" bash "$script" ai rerank off >/dev/null 2>&1 || fail "rerank off"
+[ "$(value RERANK)" = off ] && [ -z "$(value RERANK_URL)" ] || fail "rerank off: config"
+: >"$log"
+PATH="$nogpu" bash "$script" down >/dev/null 2>&1
+! grep -q -- '--profile rerank' "$log" || fail "RERANK=off still adds the profile"
+pass "rerank on/off downloads the model, sets RERANK_URL and the profile"

@@ -35,6 +35,7 @@ import (
 	_ "github.com/vinh/automation-testing-platform/backend/internal/platform/objstore/s3"     // OBJSTORE=s3
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/pg"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/queue"
+	"github.com/vinh/automation-testing-platform/backend/internal/platform/rerank"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/sandbox"
 	"github.com/vinh/automation-testing-platform/backend/internal/query"
 	"github.com/vinh/automation-testing-platform/backend/internal/results"
@@ -148,6 +149,14 @@ func main() {
 			os.Exit(2)
 		}
 		triOpts = append(triOpts, triage.WithEmbeddings(embedder))
+	}
+	if cfg.RerankURL != "" {
+		rr, err := rerank.New(cfg.RerankURL)
+		if err != nil {
+			logger.Error("boot", "err", err)
+			os.Exit(2)
+		}
+		triOpts = append(triOpts, triage.WithReranker(rr))
 	}
 	tri := triage.New(db, res, triOpts...)
 	if cfg.Embed {

@@ -7,7 +7,7 @@ import (
 )
 
 func TestLoadDefaultsAndValidation(t *testing.T) {
-	for _, k := range []string{"APP_ENV", "HTTP_ADDR", "METRICS_ADDR", "DATABASE_URL", "LLM_PROVIDER", "LLM_MODEL", "EMBED", "EMBED_BASE_URL", "EMBED_MODEL"} {
+	for _, k := range []string{"APP_ENV", "HTTP_ADDR", "METRICS_ADDR", "DATABASE_URL", "LLM_PROVIDER", "LLM_MODEL", "EMBED", "EMBED_BASE_URL", "EMBED_MODEL", "RERANK_URL"} {
 		t.Setenv(k, "")
 	}
 	c, err := Load()
@@ -67,6 +67,8 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		{"embed switch not on/off", map[string]string{"EMBED": "ollama"}, "EMBED="},
 		{"embed on without a url", map[string]string{"EMBED": "on", "EMBED_MODEL": "bge-m3"}, "EMBED_BASE_URL"},
 		{"embed on with a unix url", map[string]string{"EMBED": "on", "EMBED_BASE_URL": "unix:///x", "EMBED_MODEL": "bge-m3"}, "EMBED_BASE_URL"},
+		{"rerank without embeddings", map[string]string{"RERANK_URL": "http://tei:80"}, "RERANK_URL needs EMBED=on"},
+		{"rerank url not http", map[string]string{"EMBED": "on", "EMBED_BASE_URL": "http://ollama:11434/v1", "EMBED_MODEL": "bge-m3", "RERANK_URL": "tei:80"}, "RERANK_URL="},
 		{"embed on without a model", map[string]string{"EMBED": "on", "EMBED_BASE_URL": "http://ollama:11434/v1"}, "EMBED_MODEL"},
 		{"signup switch not on/off", map[string]string{"SIGNUP": "yes"}, "SIGNUP="},
 		{"signup without mail", map[string]string{"SIGNUP": "on"}, "SIGNUP=on needs MAIL=smtp"},
