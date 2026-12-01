@@ -53,11 +53,9 @@ dc() {
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^SANDBOX=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile scripts)
 	fi
-	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
-')" = on ]; then
+	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile ai)
-		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
-')" = nvidia ]; then
+		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = nvidia ]; then
 			files+=(-f "$(host_path "$DEPLOY/compose.gpu.yml")")
 		fi
 	fi
@@ -550,8 +548,7 @@ env_set() {
 	cat "$tmp" >"$ENV_FILE"; rm -f "$tmp"
 }
 
-ai_model() { local m; m=$(env_get LLM_MODEL | tr -d '
-'); echo "${1:-${m:-$AI_DEFAULT_MODEL}}"; }
+ai_model() { local m; m=$(env_get LLM_MODEL | tr -d '\r'); echo "${1:-${m:-$AI_DEFAULT_MODEL}}"; }
 
 cmd_ai() {
 	need_env; need docker "https://docs.docker.com/get-docker/"
@@ -559,10 +556,8 @@ cmd_ai() {
 	case "$sub" in
 		setup)
 			local model; model=$(ai_model "${1:-}")
-			local current; current=$(env_get LLM_PROVIDER | tr -d '
-')
-			if [ -n "$current" ] && [ "$current" != openai-compatible ] && [ -n "$(env_get LLM_API_KEY | tr -d '
-')" ]; then
+			local current; current=$(env_get LLM_PROVIDER | tr -d '\r')
+			if [ -n "$current" ] && [ "$current" != openai-compatible ] && [ -n "$(env_get LLM_API_KEY | tr -d '\r')" ]; then
 				warn "this replaces the server's AI key for $current with the local model (organizations' own keys stay)"
 			fi
 			env_set AI on
@@ -574,7 +569,7 @@ cmd_ai() {
 			env_set LLM_API_KEY local-ollama
 			env_set EMBED on
 			env_set EMBED_BASE_URL http://ollama:11434/v1
-			env_set EMBED_MODEL "$(env_get EMBED_MODEL | tr -d '' | grep . || echo "$AI_EMBED_MODEL")"
+			env_set EMBED_MODEL "$(env_get EMBED_MODEL | tr -d '\r' | grep . || echo "$AI_EMBED_MODEL")"
 			if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
 				env_set AI_GPU nvidia
 				say "NVIDIA GPU found: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1)"
@@ -589,19 +584,17 @@ cmd_ai() {
 			say "downloading $model into the ollama volume (the only step that uses the internet)"
 			dc run --rm ollama-pull "$model"
 			# Without an explicit model, the embedding model comes too.
-			local emb; emb=$(env_get EMBED_MODEL | tr -d '')
-			if [ -z "${1:-}" ] && [ "$(env_get EMBED | tr -d '')" = on ] && [ -n "$emb" ] && [ "$emb" != "$model" ]; then
+			local emb; emb=$(env_get EMBED_MODEL | tr -d '\r')
+			if [ -z "${1:-}" ] && [ "$(env_get EMBED | tr -d '\r')" = on ] && [ -n "$emb" ] && [ "$emb" != "$model" ]; then
 				say "downloading the embedding model $emb"
 				dc run --rm ollama-pull "$emb"
 			fi
 			;;
 		status)
-			[ "$(env_get AI | tr -d '
-')" = on ] || { warn "AI is off — run: $0 ai setup"; return 1; }
+			[ "$(env_get AI | tr -d '\r')" = on ] || { warn "AI is off — run: $0 ai setup"; return 1; }
 			say "models on this server:"; dc exec -T ollama ollama list
 			say "loaded now (PROCESSOR shows GPU or CPU):"; dc exec -T ollama ollama ps
-			if [ "$(env_get AI_GPU | tr -d '
-')" = nvidia ]; then
+			if [ "$(env_get AI_GPU | tr -d '\r')" = nvidia ]; then
 				dc exec -T ollama nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv 					|| warn "the GPU is not visible inside the container — see server/README.md, Self-hosted AI"
 			fi
 			;;

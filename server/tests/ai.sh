@@ -79,3 +79,14 @@ pass "AI=off: no ai profile, status says so"
 PATH="$nogpu" bash "$script" ai bench qwen2.5:3b --repeat 3 >/dev/null 2>&1 || fail "bench"
 grep -q 'run --rm --network atp_ainet .*python -m atp_ai.bench --base-url http://ollama:11434/v1 --model qwen2.5:3b --out results --repeat 3' "$log" || fail "bench: $(cat "$log")"
 pass "bench runs the harness on ainet with the model and extra args"
+
+# A .env saved with Windows line endings (CRLF): every value ends in \r,
+# which the script must strip before comparing (a week 1 regression).
+: >"$log"
+printf 'DOMAIN=atp.test\r\nAI=on\r\nAI_GPU=nvidia\r\nLLM_MODEL=llama3.2:3b\r\nEMBED=on\r\nEMBED_MODEL=bge-m3\r\n' >"$env"
+PATH="$nogpu" bash "$script" down >/dev/null 2>&1
+grep -q -- '--profile ai' "$log" && grep -q 'compose.gpu.yml' "$log" || fail "CRLF .env: AI/AI_GPU not read: $(cat "$log")"
+: >"$log"
+PATH="$nogpu" bash "$script" ai pull >/dev/null 2>&1 || fail "CRLF pull"
+grep -q 'ollama-pull llama3.2:3b$' "$log" && grep -q 'ollama-pull bge-m3$' "$log" || fail "CRLF .env: models carry a CR: $(cat -A "$log")"
+pass "a CRLF .env is read like an LF one"
