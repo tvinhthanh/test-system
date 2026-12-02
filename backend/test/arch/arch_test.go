@@ -394,3 +394,53 @@ func TestLLMOnlyThroughPlatform(t *testing.T) {
 		t.Fatal("internal/platform/llm does not import the SDK — the walk looked in the wrong place")
 	}
 }
+
+// TestModelServersOnlyFromCmd: the model servers (QĐ-20) are reached through
+// platform/embed, platform/rerank and platform/llm, which fix their host from
+// configuration. Domain modules take the narrow interfaces they declare
+// (triage.Embedder, triage.Reranker); only cmd/ builds the clients and wires
+// them in, so no module can point a model call somewhere else.
+func TestModelServersOnlyFromCmd(t *testing.T) {
+	root := filepath.Join("..", "..")
+	needles := []string{
+		`"github.com/vinh/automation-testing-platform/backend/internal/platform/` + `embed"`,
+		`"github.com/vinh/automation-testing-platform/backend/internal/platform/` + `rerank"`,
+	}
+	wired := 0
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" || d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") && path != root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))
+		for _, n := range needles {
+			if !strings.Contains(string(src), n) {
+				continue
+			}
+			if strings.HasPrefix(rel, "cmd/") {
+				wired++
+				continue
+			}
+			t.Errorf("%s imports %s — only cmd/ may build model-server clients; a module declares an interface (QĐ-20)", rel, n)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wired == 0 {
+		t.Fatal("no cmd/ package imports platform/embed or platform/rerank — the walk looked in the wrong place")
+	}
+}

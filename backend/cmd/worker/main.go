@@ -363,6 +363,12 @@ func main() {
 	}()
 
 	if embedder != nil {
+		// Registered only with EMBED=on, starting at boot: an endpoint that
+		// never answers shows as stale from the first minutes, not as "never
+		// measured" (alert EmbeddingsStalled).
+		embedOK := reg.Gauge("triage_embed_last_success_timestamp_seconds", "Last time the embedding sweep completed without error (QĐ-20).")
+		embedOK.Set(float64(time.Now().Unix()))
+		embedErrors := reg.Counter("triage_embed_errors_total", "Embedding sweeps that failed: endpoint down, bad answer, database (QĐ-20).")
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -374,9 +380,11 @@ func main() {
 				for i := 0; i < 10; i++ {
 					n, err := tri.EmbedPending(ctx, src, embedBatch)
 					if err != nil {
+						embedErrors.Inc()
 						logger.Error("embed failures", "err", err)
 						return
 					}
+					embedOK.Set(float64(time.Now().Unix()))
 					if n > 0 {
 						embedded.Add(float64(n))
 					}

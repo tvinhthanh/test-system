@@ -133,6 +133,12 @@ and slow down sharply. Ollama sits on the internal `ainet` network with the
 api and worker only; `ai pull` uses a separate one-off container with
 egress.
 
+**Monitoring.** With `EMBED=on` the worker exports
+`triage_embed_last_success_timestamp_seconds` and `triage_embed_errors_total`;
+Prometheus raises `EmbeddingsStalled` after 15 minutes without a successful
+embedding sweep (usually: the ollama service is down or the model is not
+pulled — `ai status`).
+
 **Postgres image.** Since QĐ-20 week 4, `up` builds `atp/postgres:17.5-pgvector`
 (`backend/deploy/postgres/Dockerfile`): the same `postgres:17.5-alpine` with
 the pgvector extension compiled in (the build clones pgvector from GitHub).

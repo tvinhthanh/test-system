@@ -16,6 +16,15 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 11 (một phần) — vận hành và ranh giới của AI tự host, 03-12-2026
+
+| Phần | Kiểm bằng |
+|---|---|
+| Chỉ `cmd/` được import `platform/embed` và `platform/rerank`; module nghiệp vụ chỉ khai interface (`triage.Embedder`, `triage.Reranker`), nên không module nào trỏ lời gọi model đi nơi khác | `TestModelServersOnlyFromCmd` (`test/arch`) |
+| Worker (khi `EMBED=on`): `triage_embed_last_success_timestamp_seconds` (khởi tạo bằng lúc boot) và `triage_embed_errors_total`; alert `EmbeddingsStalled` khi 15 phút không có lượt embed thành công — Ollama chết không còn là "evidence lặng lẽ biến mất" | `promtool check` (CI), đọc code; chưa thấy alert nổ thật |
+
+Đã rà lại phần đã build ở tuần 4–7: mọi truy vấn vector/hybrid/quyết định lọc `project_id` trước (`NearestFailures`, `HybridFailures`, `semanticFailures`); `FailuresAwaitingEmbedding` đi qua mọi project có chủ đích (worker, không có người dùng); vector, `doc_tsv`, `doc_text` bị xóa cùng purge result/run/project; document được redact trước khi lưu và trước khi gửi tới model server; model server ở mạng `ainet` không ra internet.
+
 ## QĐ-20 tuần 9 (phần đo) — hiệu chỉnh confidence, 03-12-2026
 
 `ai-engine/atp_ai/metrics.calibration`: ECE (5 khoảng đều), Brier, bảng reliability; mỗi báo cáo `bench`/`score` có `summary.calibration`, bảng `compare` có cột ECE và Brier. Chạy lại E01 trên `synthetic-v0`:
