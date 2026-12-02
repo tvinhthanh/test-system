@@ -25,6 +25,7 @@
 #   ai setup [model]                self-hosted AI (QĐ-20): Ollama on this machine, the default model,
 #                                   AI_GPU=nvidia when nvidia-smi works; then: ai pull, up
 #   ai pull [model] | ai status | ai try [model]
+#   ai up                           start only the model server (ollama, and tei when RERANK=on)
 #   ai bench [model] [args…]        replay the investigation agent on ai-engine's smoke cases
 #                                   against the local model; report in ai-engine/results/
 #   ai retrieval [model]            text vs vector vs hybrid on ai-engine's retrieval set
@@ -640,6 +641,13 @@ cmd_ai() {
 				*) die "usage: $0 ai rerank on|off" ;;
 			esac
 			;;
+		up)
+			[ "$(env_get AI | tr -d '\r')" = on ] || die "AI is off — run: $0 ai setup"
+			local svc=(ollama)
+			[ "$(env_get RERANK | tr -d '\r')" = on ] && svc+=(tei)
+			say "starting ${svc[*]} (the rest of ATP is not needed to measure)"
+			dc up -d "${svc[@]}"
+			;;
 		measure)
 			local model; model=$(ai_model "${1:-}")
 			local res="$ROOT/ai-engine/results" stamp; stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -673,7 +681,7 @@ cmd_ai() {
 				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results \
 				$([ "$(env_get RERANK | tr -d '\r')" = on ] && echo "--rerank-url http://tei:80")
 			;;
-		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model] | rerank on|off | measure [model]" ;;
+		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model] | rerank on|off | measure [model] | up" ;;
 	esac
 }
 
@@ -706,6 +714,6 @@ case "${1:-help}" in
 	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac

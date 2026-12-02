@@ -118,3 +118,12 @@ for want in 'exec -T ollama ollama list' 'ollama run --verbose llama3.2:3b' 'pyt
 	grep -q -- "$want" "$log" || fail "measure: missing $want: $(cat "$log")"
 done
 pass "measure runs status, try, bench E03, retrieval and the summary"
+
+: >"$log"
+PATH="$nogpu" bash "$script" ai up >/dev/null 2>&1 || fail "ai up"
+grep -q -- '--profile ai .*up -d ollama$' "$log" || fail "ai up: $(cat "$log")"
+printf 'RERANK=on\n' >>"$env"
+: >"$log"
+PATH="$nogpu" bash "$script" ai up >/dev/null 2>&1 || fail "ai up with rerank"
+grep -q -- 'up -d ollama tei$' "$log" || fail "ai up with rerank: $(cat "$log")"
+pass "ai up starts only the model server (and tei with RERANK=on)"
