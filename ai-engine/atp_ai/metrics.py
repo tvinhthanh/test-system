@@ -57,3 +57,37 @@ def bootstrap_ci(
         samples.append(metric([gold[i] for i in idx], [predicted[i] for i in idx]))
     samples.sort()
     return samples[int(0.025 * rounds)], samples[int(0.975 * rounds) - 1]
+
+
+def calibration(confidences: Sequence[float], correct: Sequence[bool], bins: int = 5) -> dict:
+    """How far stated confidence is from how often the answer was right
+    (ADR-002 §3.3): expected calibration error over equal-width bins,
+    Brier score, and the bins themselves for a reliability diagram.
+
+    ECE = Σ (n_bin / n) · |accuracy_bin − mean confidence_bin|; 0 is
+    perfect. Brier = mean (confidence − correct)²; lower is better, 0.25 is
+    what always saying 0.5 scores."""
+    pairs = [(min(max(float(c), 0.0), 1.0), bool(k)) for c, k in zip(confidences, correct, strict=True)]
+    n = len(pairs)
+    if n == 0:
+        return {"n": 0, "ece": math.nan, "brier": math.nan, "meanConfidence": math.nan, "accuracy": math.nan, "bins": []}
+    table = []
+    ece = 0.0
+    for b in range(bins):
+        lo, hi = b / bins, (b + 1) / bins
+        inside = [(c, k) for c, k in pairs if (lo <= c < hi) or (b == bins - 1 and c == 1.0)]
+        if not inside:
+            table.append({"from": lo, "to": hi, "n": 0, "meanConfidence": None, "accuracy": None})
+            continue
+        conf = sum(c for c, _ in inside) / len(inside)
+        acc = sum(k for _, k in inside) / len(inside)
+        ece += len(inside) / n * abs(acc - conf)
+        table.append({"from": lo, "to": hi, "n": len(inside), "meanConfidence": round(conf, 3), "accuracy": round(acc, 3)})
+    return {
+        "n": n,
+        "ece": ece,
+        "brier": sum((c - k) ** 2 for c, k in pairs) / n,
+        "meanConfidence": sum(c for c, _ in pairs) / n,
+        "accuracy": sum(k for _, k in pairs) / n,
+        "bins": table,
+    }

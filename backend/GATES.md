@@ -16,6 +16,21 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 9 (phần đo) — hiệu chỉnh confidence, 03-12-2026
+
+`ai-engine/atp_ai/metrics.calibration`: ECE (5 khoảng đều), Brier, bảng reliability; mỗi báo cáo `bench`/`score` có `summary.calibration`, bảng `compare` có cột ECE và Brier. Chạy lại E01 trên `synthetic-v0`:
+
+| Thí nghiệm | Accuracy | Confidence trung bình | ECE | Brier |
+|---|---:|---:|---:|---:|
+| E01 `rules-v1` | 0.56 | 0.63 | 0.13 | 0.22 |
+
+| Khoảng confidence | Case | Confidence trung bình | Đúng |
+|---|---:|---:|---:|
+| 0.4–0.6 | 13 | 0.55 | 0.31 |
+| 0.6–0.8 | 19 | 0.68 | 0.74 |
+
+Đọc: luật **tự tin quá mức** ở khoảng 0,4–0,6 — đúng nhóm "assertion nào cũng là `app_bug`" (0,45–0,55) — và gần khớp ở 0,6–0,8. Không có câu trả lời nào trên 0,8 hay dưới 0,4. 32 case tổng hợp: chỉ để có con số đầu và công cụ, không phải kết luận về luật trong production (ở đó confidence còn được hiệu chỉnh theo tỉ lệ người accept, `rulesTrackRecord`).
+
 ## QĐ-20 tuần 7 — rerank bằng cross-encoder (TEI), 01-12-2026
 
 Có reranker (`RERANK_URL`, service `tei` profile `rerank`, `BAAI/bge-reranker-v2-m3` trên CPU): 20 ứng viên hybrid có document lưu sẵn (migration 0055 `doc_text`, document đã redact ≤ 2 KB) được chấm lại; giữ khi điểm ≥ 0,5, bất kể cosine. Reranker lỗi hoặc không có → ngưỡng cosine như tuần 6. Mỗi nhóm có thêm `rerank` (điểm cao nhất). Luật không đổi.

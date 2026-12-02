@@ -86,6 +86,7 @@ E02 gửi nội dung 32 case **tổng hợp** tới nhà cung cấp — không c
 | `secondsP50`, `secondsP95` | Thời gian một investigation (mọi lượt). Trần của server: 3 phút |
 | `completionTokensPerSecond` | Token sinh ra / thời gian gọi, **gồm** cả xử lý prompt — thấp hơn "eval rate" của `ai try` |
 | `confusion` | nhãn đúng → nhãn dự đoán → số case (`error` khi không ra kết luận) |
+| `calibration` | confidence có khớp tỉ lệ đúng không: `ece` (0 là khớp hoàn hảo), `brier` (thấp là tốt; luôn nói 0,5 được 0,25), `bins` cho biểu đồ reliability |
 | `promptTokensMax` | Prompt lớn nhất đã gửi; so với `OLLAMA_CONTEXT_LENGTH` (8192) — vượt thì Ollama cắt bớt prompt và model thấy thiếu evidence |
 
 `results/` không vào git. Kết quả đáng giữ được chép tay vào `backend/GATES.md`.
