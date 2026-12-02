@@ -26,6 +26,7 @@ class Contract:
     max_turns: int
     max_tools: int
     tools: dict[str, str]
+    composite: dict[str, dict[str, str]]
     first_tool: str
     first_tool_key: str
 
@@ -34,7 +35,7 @@ class Contract:
         return list(self.schema["properties"]["category"]["enum"])
 
 
-def load(version: str = "investigation-v1", directory: Path = CONTRACTS) -> Contract:
+def load(version: str = "investigation-v2", directory: Path = CONTRACTS) -> Contract:
     raw = json.loads((directory / f"{version}.json").read_text(encoding="utf-8"))
     return Contract(
         prompt_version=raw["promptVersion"],
@@ -45,6 +46,7 @@ def load(version: str = "investigation-v1", directory: Path = CONTRACTS) -> Cont
         max_turns=raw["maxTurns"],
         max_tools=raw["maxTools"],
         tools=raw["tools"],
+        composite=raw.get("composite", {}),
         first_tool=raw["firstTool"],
         first_tool_key=raw["firstToolKey"],
     )

@@ -46,7 +46,9 @@ start=$(date +%s)
 "$PSQL" "$server" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$dbname\" TEMPLATE template0 ENCODING '$encoding' $locale_clause"
 # Extensions are database-level and created by the dump for a full-database
 # backup; for a schema-only dump (the drill's shape) they must exist first.
-"$PSQL" "$target" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" -c "CREATE EXTENSION IF NOT EXISTS btree_gin WITH SCHEMA public"
+# pgvector (0053, QĐ-20) only where this server has it: a backup holding
+# failure_embeddings then restores; one without it does not need it.
+"$PSQL" "$target" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" -c "CREATE EXTENSION IF NOT EXISTS btree_gin WITH SCHEMA public"   -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector') THEN CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public; END IF; END \$\$"
 "$PG_RESTORE" --no-owner --no-privileges --exit-on-error --dbname="$target" "$dump"
 took=$(( $(date +%s) - start ))
 

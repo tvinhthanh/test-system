@@ -46,7 +46,8 @@ pass "setup without a GPU"
 
 PATH="$sandbox/gpu:$nogpu" bash "$script" ai setup phi4-mini >"$sandbox/out" 2>&1 || fail "setup with a GPU"
 [ "$(value AI_GPU)" = nvidia ] && [ "$(value LLM_MODEL)" = phi4-mini ] || fail "setup with a GPU: values"
-for k in AI AI_GPU LLM_PROVIDER LLM_BASE_URL LLM_MODEL LLM_API_KEY DOMAIN; do
+[ "$(value EMBED)" = on ] && [ "$(value EMBED_MODEL)" = bge-m3 ] && [ "$(value EMBED_BASE_URL)" = http://ollama:11434/v1 ] || fail "setup: embeddings"
+for k in AI AI_GPU LLM_PROVIDER LLM_BASE_URL LLM_MODEL LLM_API_KEY EMBED EMBED_BASE_URL EMBED_MODEL DOMAIN; do
 	[ "$(count "$k")" = 1 ] || fail "setup twice: $k appears $(count "$k") times"
 done
 grep -q 'RTX 3050' "$sandbox/out" || fail "setup: names the GPU"
@@ -55,7 +56,11 @@ pass "setup with a GPU, run twice"
 : >"$log"
 PATH="$nogpu" bash "$script" ai pull >/dev/null 2>&1 || fail "pull"
 grep -q 'compose.yml -f .*compose.gpu.yml .*--profile ai run --rm ollama-pull phi4-mini' "$log" || fail "pull: $(cat "$log")"
-pass "pull uses the configured model, the ai profile and the GPU file"
+grep -q 'run --rm ollama-pull bge-m3' "$log" || fail "pull: no embedding model: $(cat "$log")"
+: >"$log"
+PATH="$nogpu" bash "$script" ai pull qwen2.5:3b >/dev/null 2>&1 || fail "pull one"
+[ "$(grep -c 'ollama-pull' "$log")" = 1 ] || fail "pull <model> must pull only that model: $(cat "$log")"
+pass "pull uses the configured models, the ai profile and the GPU file"
 
 : >"$log"
 sed -i 's/^AI_GPU=.*/AI_GPU=none/' "$env"
@@ -74,3 +79,19 @@ pass "AI=off: no ai profile, status says so"
 PATH="$nogpu" bash "$script" ai bench qwen2.5:3b --repeat 3 >/dev/null 2>&1 || fail "bench"
 grep -q 'run --rm --network atp_ainet .*python -m atp_ai.bench --base-url http://ollama:11434/v1 --model qwen2.5:3b --out results --repeat 3' "$log" || fail "bench: $(cat "$log")"
 pass "bench runs the harness on ainet with the model and extra args"
+
+: >"$log"
+PATH="$nogpu" bash "$script" ai retrieval >/dev/null 2>&1 || fail "retrieval"
+grep -q 'run --rm --network atp_ainet .*python -m atp_ai.retrieval --docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model bge-m3' "$log" || fail "retrieval: $(cat "$log")"
+pass "retrieval uses the configured embedding model on ainet"
+
+# A .env saved with Windows line endings (CRLF): every value ends in \r,
+# which the script must strip before comparing (a week 1 regression).
+: >"$log"
+printf 'DOMAIN=atp.test\r\nAI=on\r\nAI_GPU=nvidia\r\nLLM_MODEL=llama3.2:3b\r\nEMBED=on\r\nEMBED_MODEL=bge-m3\r\n' >"$env"
+PATH="$nogpu" bash "$script" down >/dev/null 2>&1
+grep -q -- '--profile ai' "$log" && grep -q 'compose.gpu.yml' "$log" || fail "CRLF .env: AI/AI_GPU not read: $(cat "$log")"
+: >"$log"
+PATH="$nogpu" bash "$script" ai pull >/dev/null 2>&1 || fail "CRLF pull"
+grep -q 'ollama-pull llama3.2:3b$' "$log" && grep -q 'ollama-pull bge-m3$' "$log" || fail "CRLF .env: models carry a CR: $(cat -A "$log")"
+pass "a CRLF .env is read like an LF one"

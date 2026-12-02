@@ -108,7 +108,10 @@ Luật cũ giữ nguyên làm đường không-AI: khớp chính xác vẫn th�
 
 - `EMBED=off|on` (mặc định `off`). `off`: mọi thứ chạy như hôm nay, `similar_failures` khớp chính xác. `on` cần `EMBED_BASE_URL` + `EMBED_MODEL`; thiếu thì api không khởi động (cùng kiểu `OAUTH_*`). `RERANK_URL` tùy chọn.
 - LLM local không có công tắc mới: người vận hành đặt `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL=http://ollama:11434/v1`, `LLM_MODEL=<model>` như QĐ-18.
-- Compose: image Postgres đổi sang bản có `pgvector` (`pgvector/pgvector:pg17`), migration `CREATE EXTENSION IF NOT EXISTS vector`. Bản cài đã có dữ liệu: `atp.sh update` đổi image, dữ liệu giữ nguyên.
+- Compose: Postgres là `postgres:17.5-alpine` **cộng pgvector build vào** (`backend/deploy/postgres/Dockerfile`, sửa 01-12). Không dùng image `pgvector/pgvector`: nó là Debian (glibc), volume hiện có do Alpine (musl) ghi — collation khác nhau, đổi image dưới dữ liệu cũ có thể làm index text sai mà không báo lỗi. CI build và chạy đúng image đó.
+- Migration 0053 chỉ tạo `failure_embeddings` khi Postgres có pgvector; nơi không có (Postgres của máy dev), bảng không tồn tại, test vector tự bỏ qua, `EMBED=on` từ chối khởi động. Extension ở schema `public`, luôn gọi kèm schema, như `pg_trgm`.
+- **Full-text** (tuần 6, migration 0054): `doc_tsv` = `to_tsvector('simple', document)` + GIN, cùng hàng với vector. Parser `simple` vì câu lỗi là code và định danh, nhiều ngôn ngữ, và `checkout-btn` phải tìm được đúng như viết. Truy vấn = OR các từ của document; trộn với vector bằng RRF (k = 60, mỗi danh sách 20).
+- **Chưa có index ANN** (sửa 01-12): truy vấn đọc vector của một project, một model — quét chính xác. HNSW thêm khi số đo trên project thật cho thấy quét chậm, và theo từng model (index cần số chiều cố định, cột thì không).
 - Service `ollama` (và `tei` nếu bật rerank) ở profile `ai` (như `sandboxd` ở `scripts`), mạng `ainet` `internal: true` chỉ api + worker thấy. `atp.sh ai up|pull|status` bật profile, kéo model, báo model nào đang có và có GPU không.
 - Chỉ `platform/embed` và `platform/llm` được gọi model server (test kiến trúc), HTTP qua `platform/outbound`.
 - Embed chạy ở worker (queue `triage.embed`, sau resolve identity), không trong request ingest. Backfill theo lô, có trần mỗi phút.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -418,5 +419,51 @@ func TestMeterFacts(t *testing.T) {
 	old, _ := f.q.MeterFacts(ctx, now.AddDate(0, 0, -90))
 	if a := find(old, f.project); a.ActiveTests != 0 || a.Runs != 0 || a.Merges != 0 {
 		t.Errorf("90 days ago: %+v", a)
+	}
+}
+
+// QĐ-20: failed results with an error and no vector for the model, newest
+// first, shaped for the failure document; needs pgvector (CI).
+func TestFailuresAwaitingEmbedding(t *testing.T) {
+	f := build(t, 4) // runs 0 and 2 fail the payment test
+	ctx := context.Background()
+	if ok, err := f.tri.EmbeddingsAvailable(ctx); err != nil || !ok {
+		t.Skipf("no pgvector here (%v)", err)
+	}
+	got, err := f.q.FailuresAwaitingEmbedding(ctx, "m", time.Hour*24, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ResultID != string(f.failed[1]) || got[1].ResultID != string(f.failed[0]) || got[0].ProjectID != f.project {
+		t.Fatalf("pending = %+v, want the two failures, newest first", got)
+	}
+	var ev struct {
+		FailureContext struct {
+			Result      struct{ DisplayName, FilePath string } `json:"result"`
+			Environment string                                 `json:"environment"`
+			Attempts    []struct{ Message, Stack string }      `json:"attempts"`
+		} `json:"failureContext"`
+	}
+	if err := json.Unmarshal(got[0].Evidence, &ev); err != nil {
+		t.Fatal(err)
+	}
+	fc := ev.FailureContext
+	if fc.Result.DisplayName != "declines expired card" || fc.Result.FilePath != "tests/payment.spec.ts" || fc.Environment != "staging" ||
+		len(fc.Attempts) != 1 || fc.Attempts[0].Message != "expected 402" {
+		t.Errorf("evidence = %s", got[0].Evidence)
+	}
+	// Embedded for this model: gone from the list; another model still sees it.
+	doc := triage.FailureDocument{SHA256: strings.Repeat("a", 64)}
+	if err := f.tri.SaveEmbedding(ctx, f.project, got[0].ResultID, "m", doc, []float32{1, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := f.q.FailuresAwaitingEmbedding(ctx, "m", time.Hour*24, 10); len(again) != 1 || again[0].ResultID != string(f.failed[0]) {
+		t.Errorf("after embedding one: %+v", again)
+	}
+	if other, _ := f.q.FailuresAwaitingEmbedding(ctx, "other-model", time.Hour*24, 10); len(other) != 2 {
+		t.Errorf("another model: %d, want 2", len(other))
+	}
+	if _, err := f.q.FailuresAwaitingEmbedding(ctx, "", time.Hour, 10); err == nil {
+		t.Error("an empty model must be refused")
 	}
 }

@@ -64,6 +64,9 @@ type ruleEvidence struct {
 		Example        string    `json:"example"`
 		LastAcceptedAt time.Time `json:"lastAcceptedAt"`
 	} `json:"similarFailures"`
+	// Categories decided for failures closest in meaning (QĐ-20; present
+	// only with embeddings), strongest label first.
+	SemanticFailures []SemanticFailure `json:"semanticFailures"`
 	// How the team answered this rule set's hypotheses, per category.
 	RulesTrackRecord []struct {
 		Category string `json:"category"`
@@ -242,10 +245,12 @@ func investigateByRules(raw json.RawMessage) (ruleVerdict, error) {
 
 	// 4. The same error, explained for other tests: the strongest signal the
 	// rules have, because a person already found that cause.
+	exact := false
 	for _, sf := range ev.SimilarFailures {
 		if !ValidCategory(Category(sf.Category)) || sf.Tests < 1 {
 			continue
 		}
+		exact = true
 		conf := minFloat(0.9, 0.75+0.05*float64(sf.Tests-1))
 		cands = append(cands, candidate{Category(sf.Category), conf})
 		others := ""
@@ -254,6 +259,25 @@ func investigateByRules(raw json.RawMessage) (ruleVerdict, error) {
 		}
 		add("similar_failures", fmt.Sprintf("The same error was explained before for %q%s: the team accepted %q (last on %s).", cut(sf.Example, 120), others, sf.Category, sf.LastAcceptedAt.Format("2006-01-02")))
 		break
+	}
+
+	// 4b. Failures of other tests close in meaning, decided by people —
+	// only when no identical error was explained (that is the stronger
+	// signal), and only from a confirmed cause or two accepted ones.
+	if !exact {
+		for _, sf := range ev.SemanticFailures {
+			if !ValidCategory(sf.Category) || sf.Similarity < semanticRuleSimilarity || (sf.Label != "confirmed" && sf.Failures < 2) {
+				continue
+			}
+			conf := 0.6
+			if sf.Label == "confirmed" {
+				conf = 0.7
+			}
+			cands = append(cands, candidate{sf.Category, conf})
+			add("similar_failures", fmt.Sprintf("%d failure(s) of this project with a similar meaning (similarity %.2f) were %s as %q, last on %s.",
+				sf.Failures, sf.Similarity, map[string]string{"confirmed": "resolved", "accepted": "explained", "marked": "marked"}[sf.Label], sf.Category, sf.LastAt.Format("2006-01-02")))
+			break
+		}
 	}
 
 	v := ruleVerdict{Category: CategoryUnknown, Confidence: 0.2}
@@ -322,7 +346,7 @@ func (s *service) runRulesInvestigation(ctx context.Context, in Investigation, f
 	if _, err := q.Exec(ctx, `UPDATE ai_investigations SET status='investigating',provider='rules',model=$2,key_source='',started_at=coalesce(started_at,now()) WHERE id=$1`, in.ID, RulesModel); err != nil {
 		return err
 	}
-	v, err := investigateByRules(raw)
+	v, err := investigateByRules(s.withSemantic(ctx, in.ProjectID, in.ResultID, raw))
 	if err != nil {
 		return fail("The failure evidence is invalid.")
 	}

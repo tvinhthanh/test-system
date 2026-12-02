@@ -26,6 +26,7 @@ import (
 	"github.com/vinh/automation-testing-platform/backend/internal/identity"
 	"github.com/vinh/automation-testing-platform/backend/internal/ingest"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/config"
+	"github.com/vinh/automation-testing-platform/backend/internal/platform/embed"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/llm"
 	platlog "github.com/vinh/automation-testing-platform/backend/internal/platform/log"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/metric"
@@ -52,6 +53,8 @@ const (
 	// AI drafts: each is one model call of up to a few minutes.
 	aiConcurrency            = 2
 	investigationConcurrency = 2
+	// embedBatch is one /embeddings request (embed.MaxBatch is 64).
+	embedBatch = 32
 	// Auto test (QĐ-16): each case holds one checker session
 	// (CHECKER_SESSIONS, default 4) for up to a few minutes; drafting and
 	// finding a sign-in hold one more each.
@@ -91,6 +94,7 @@ func main() {
 	ten, az, res := tenancy.New(db), authz.New(db, []byte(cfg.TokenPepper)), results.New(db)
 	q := queue.New(db)
 	pruned := reg.Counter("queue_jobs_pruned_total", "Finished jobs deleted after JOB_RETENTION.")
+	embedded := reg.Counter("triage_failures_embedded_total", "Failed results given a vector (QĐ-20, EMBED=on).")
 	ingestDeps := ingest.Deps{
 		DB: db, Queue: q, Tenancy: ten, Authz: az,
 		Results: res, Identity: identity.New(db), Metrics: reg, Logger: logger,
@@ -133,7 +137,25 @@ func main() {
 	ai := aisuggest.New(aisuggest.Deps{DB: db, Pepper: []byte(cfg.TokenPepper), LLM: model, Pages: pages,
 		ServerKey: cfg.LLMAPIKey, ServerProvider: cfg.LLMProvider, ServerModel: serverModel})
 	qry := query.New(db)
-	tri := triage.New(db, res, triage.WithInvestigation(triage.InvestigationDeps{Evidence: qry, Keys: ai, LLM: model}))
+	triOpts := []triage.Option{triage.WithInvestigation(triage.InvestigationDeps{Evidence: qry, Keys: ai, LLM: model})}
+	// Failure embeddings (QĐ-20): EMBED=on needs pgvector (migration 0053)
+	// and the endpoint; a misconfiguration stops the worker at boot rather
+	// than embedding nothing quietly.
+	var embedder *embed.Client
+	if cfg.Embed {
+		if embedder, err = embed.New(cfg.EmbedBaseURL, cfg.EmbedModel); err != nil {
+			logger.Error("boot", "err", err)
+			os.Exit(2)
+		}
+		triOpts = append(triOpts, triage.WithEmbeddings(embedder))
+	}
+	tri := triage.New(db, res, triOpts...)
+	if cfg.Embed {
+		if ok, err := tri.EmbeddingsAvailable(ctx); err != nil || !ok {
+			logger.Error("boot", "err", "EMBED=on but this Postgres has no failure_embeddings table: it needs pgvector (backend/deploy/postgres), then migrate", "db_err", err)
+			os.Exit(2)
+		}
+	}
 	tm := testmgmt.New(db, idn, nil, testmgmt.Policy{})
 	// Auto test (QĐ-16): cases run in the checker service's browser
 	// sessions, so the pools run with URLCHECK=on; the key and model are the
@@ -331,6 +353,43 @@ func main() {
 		}
 	}()
 
+	if embedder != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			logger.Info("embedding failures", "model", embedder.Model(), "every", sweepEvery, "batch", embedBatch)
+			src := failureSource{qry}
+			embedSome := func() {
+				// A few batches per tick: catches up on a backlog without
+				// holding the endpoint for long; one that fails waits a tick.
+				for i := 0; i < 10; i++ {
+					n, err := tri.EmbedPending(ctx, src, embedBatch)
+					if err != nil {
+						logger.Error("embed failures", "err", err)
+						return
+					}
+					if n > 0 {
+						embedded.Add(float64(n))
+					}
+					if n < embedBatch {
+						return
+					}
+				}
+			}
+			embedSome()
+			t := time.NewTicker(sweepEvery)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					embedSome()
+				}
+			}
+		}()
+	}
+
 	<-ctx.Done()
 	logger.Info("worker shutting down")
 	wg.Wait() // in-flight handlers finish; their leases would recover them anyway
@@ -353,6 +412,19 @@ func (m meterSource) MeterFacts(ctx context.Context, day time.Time) ([]billing.F
 			Merges: r.Merges, UndoMerges: r.UndoMerges, Splits: r.Splits, ReviewDecisions: r.ReviewDecisions,
 			Runs: r.Runs, Results: r.Results, ArtifactBytes: r.ArtifactBytes,
 		})
+	}
+	return out, err
+}
+
+// failureSource adapts query's read of failures awaiting a vector to triage
+// (triage does not import query: §6.9.3).
+type failureSource struct{ q query.Service }
+
+func (f failureSource) FailuresAwaitingEmbedding(ctx context.Context, model string, since time.Duration, limit int) ([]triage.PendingFailure, error) {
+	items, err := f.q.FailuresAwaitingEmbedding(ctx, model, since, limit)
+	out := make([]triage.PendingFailure, len(items))
+	for i, it := range items {
+		out[i] = triage.PendingFailure{ProjectID: it.ProjectID, ResultID: it.ResultID, Evidence: it.Evidence}
 	}
 	return out, err
 }

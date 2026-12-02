@@ -7,7 +7,7 @@ import (
 )
 
 func TestLoadDefaultsAndValidation(t *testing.T) {
-	for _, k := range []string{"APP_ENV", "HTTP_ADDR", "METRICS_ADDR", "DATABASE_URL", "LLM_PROVIDER", "LLM_MODEL"} {
+	for _, k := range []string{"APP_ENV", "HTTP_ADDR", "METRICS_ADDR", "DATABASE_URL", "LLM_PROVIDER", "LLM_MODEL", "EMBED", "EMBED_BASE_URL", "EMBED_MODEL"} {
 		t.Setenv(k, "")
 	}
 	c, err := Load()
@@ -25,6 +25,15 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		t.Errorf("LLM_PROVIDER: %q %v", c.LLMProvider, err)
 	}
 	t.Setenv("LLM_PROVIDER", "")
+	t.Setenv("EMBED", "on")
+	t.Setenv("EMBED_BASE_URL", "http://ollama:11434/v1/")
+	t.Setenv("EMBED_MODEL", " bge-m3 ")
+	if c, err := Load(); err != nil || !c.Embed || c.EmbedBaseURL != "http://ollama:11434/v1" || c.EmbedModel != "bge-m3" {
+		t.Errorf("EMBED=on: %+v %v", c, err)
+	}
+	t.Setenv("EMBED", "")
+	t.Setenv("EMBED_BASE_URL", "")
+	t.Setenv("EMBED_MODEL", "")
 
 	cases := []struct {
 		name string
@@ -55,6 +64,10 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		{"sandbox on without a token", map[string]string{"SANDBOX": "on", "SANDBOX_TOKEN": "short"}, "SANDBOX_TOKEN"},
 		{"sandbox url not http", map[string]string{"SANDBOX_URL": "unix:///var/run/docker.sock"}, "SANDBOX_URL"},
 		{"script timeout over the cap", map[string]string{"SCRIPT_MAX_SECONDS": "7200"}, "SCRIPT_MAX_SECONDS"},
+		{"embed switch not on/off", map[string]string{"EMBED": "ollama"}, "EMBED="},
+		{"embed on without a url", map[string]string{"EMBED": "on", "EMBED_MODEL": "bge-m3"}, "EMBED_BASE_URL"},
+		{"embed on with a unix url", map[string]string{"EMBED": "on", "EMBED_BASE_URL": "unix:///x", "EMBED_MODEL": "bge-m3"}, "EMBED_BASE_URL"},
+		{"embed on without a model", map[string]string{"EMBED": "on", "EMBED_BASE_URL": "http://ollama:11434/v1"}, "EMBED_MODEL"},
 		{"signup switch not on/off", map[string]string{"SIGNUP": "yes"}, "SIGNUP="},
 		{"signup without mail", map[string]string{"SIGNUP": "on"}, "SIGNUP=on needs MAIL=smtp"},
 		{"oauth switch not on/off", map[string]string{"OAUTH_GOOGLE": "yes"}, "OAUTH_GOOGLE"},

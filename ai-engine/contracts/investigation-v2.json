@@ -1,11 +1,17 @@
 {
+  "composite": {
+    "similar": {
+      "sameError": "similarFailures",
+      "similarMeaning": "semanticFailures"
+    }
+  },
   "firstTool": "failure_context",
   "firstToolKey": "failureContext",
   "instruction": "Request one allowed tool or finish with one source-backed hypothesis.",
   "maxTokens": 2000,
   "maxTools": 6,
   "maxTurns": 4,
-  "promptVersion": "investigation-v1",
+  "promptVersion": "investigation-v2",
   "schema": {
     "additionalProperties": false,
     "properties": {
@@ -63,7 +69,8 @@
           "",
           "stable_history",
           "compare_last_pass",
-          "triage_history"
+          "triage_history",
+          "similar_failures"
         ],
         "type": "string"
       }
@@ -78,9 +85,10 @@
     ],
     "type": "object"
   },
-  "system": "You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history) or finish. Never invent evidence. Return exactly the requested JSON.",
+  "system": "You investigate test failures. Use only supplied observations. Choose one allowed tool (stable_history, compare_last_pass, triage_history, similar_failures) or finish. Never invent evidence. Return exactly the requested JSON.",
   "tools": {
     "compare_last_pass": "stableHistory",
+    "similar_failures": "similar",
     "stable_history": "stableHistory",
     "triage_history": "triageHistory"
   }

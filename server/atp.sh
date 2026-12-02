@@ -27,6 +27,7 @@
 #   ai pull [model] | ai status | ai try [model]
 #   ai bench [model] [args…]        replay the investigation agent on ai-engine's smoke cases
 #                                   against the local model; report in ai-engine/results/
+#   ai retrieval [model]            text vs vector vs hybrid on ai-engine's retrieval set
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
 # Requirements: docker (with compose v2; the dashboard is built in a Node
@@ -53,11 +54,9 @@ dc() {
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^SANDBOX=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile scripts)
 	fi
-	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
-')" = on ]; then
+	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile ai)
-		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '
-')" = nvidia ]; then
+		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = nvidia ]; then
 			files+=(-f "$(host_path "$DEPLOY/compose.gpu.yml")")
 		fi
 	fi
@@ -537,6 +536,9 @@ cmd_update() {
 # in a 4 GB laptop GPU with an 8k context (ADR-002 §2.1b). Week 10 compares
 # others; any Ollama tag works: ./server/atp.sh ai setup <tag>.
 AI_DEFAULT_MODEL=llama3.2:3b
+# The embedding model for "similar failures by meaning" (EMBED, QĐ-20 week 4):
+# multilingual, ~1.2 GB, no query/document prefixes to get wrong.
+AI_EMBED_MODEL=bge-m3
 
 # env_set KEY VALUE: replace the key's line in the config, or append it.
 env_set() {
@@ -547,8 +549,7 @@ env_set() {
 	cat "$tmp" >"$ENV_FILE"; rm -f "$tmp"
 }
 
-ai_model() { local m; m=$(env_get LLM_MODEL | tr -d '
-'); echo "${1:-${m:-$AI_DEFAULT_MODEL}}"; }
+ai_model() { local m; m=$(env_get LLM_MODEL | tr -d '\r'); echo "${1:-${m:-$AI_DEFAULT_MODEL}}"; }
 
 cmd_ai() {
 	need_env; need docker "https://docs.docker.com/get-docker/"
@@ -556,10 +557,8 @@ cmd_ai() {
 	case "$sub" in
 		setup)
 			local model; model=$(ai_model "${1:-}")
-			local current; current=$(env_get LLM_PROVIDER | tr -d '
-')
-			if [ -n "$current" ] && [ "$current" != openai-compatible ] && [ -n "$(env_get LLM_API_KEY | tr -d '
-')" ]; then
+			local current; current=$(env_get LLM_PROVIDER | tr -d '\r')
+			if [ -n "$current" ] && [ "$current" != openai-compatible ] && [ -n "$(env_get LLM_API_KEY | tr -d '\r')" ]; then
 				warn "this replaces the server's AI key for $current with the local model (organizations' own keys stay)"
 			fi
 			env_set AI on
@@ -569,6 +568,9 @@ cmd_ai() {
 			# Ollama ignores the key, but the server key is what makes "use the
 			# server's AI" available to organizations (QĐ-18).
 			env_set LLM_API_KEY local-ollama
+			env_set EMBED on
+			env_set EMBED_BASE_URL http://ollama:11434/v1
+			env_set EMBED_MODEL "$(env_get EMBED_MODEL | tr -d '\r' | grep . || echo "$AI_EMBED_MODEL")"
 			if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
 				env_set AI_GPU nvidia
 				say "NVIDIA GPU found: $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -1)"
@@ -576,20 +578,24 @@ cmd_ai() {
 				env_set AI_GPU none
 				warn "no NVIDIA GPU answered nvidia-smi — the model runs on the CPU (slow)"
 			fi
-			say "AI=on, model $model in $ENV_FILE — next: $0 ai pull, then $0 up"
+			say "AI=on, model $model, embeddings $(env_get EMBED_MODEL) in $ENV_FILE — next: $0 ai pull, then $0 up"
 			;;
 		pull)
 			local model; model=$(ai_model "${1:-}")
 			say "downloading $model into the ollama volume (the only step that uses the internet)"
 			dc run --rm ollama-pull "$model"
+			# Without an explicit model, the embedding model comes too.
+			local emb; emb=$(env_get EMBED_MODEL | tr -d '\r')
+			if [ -z "${1:-}" ] && [ "$(env_get EMBED | tr -d '\r')" = on ] && [ -n "$emb" ] && [ "$emb" != "$model" ]; then
+				say "downloading the embedding model $emb"
+				dc run --rm ollama-pull "$emb"
+			fi
 			;;
 		status)
-			[ "$(env_get AI | tr -d '
-')" = on ] || { warn "AI is off — run: $0 ai setup"; return 1; }
+			[ "$(env_get AI | tr -d '\r')" = on ] || { warn "AI is off — run: $0 ai setup"; return 1; }
 			say "models on this server:"; dc exec -T ollama ollama list
 			say "loaded now (PROCESSOR shows GPU or CPU):"; dc exec -T ollama ollama ps
-			if [ "$(env_get AI_GPU | tr -d '
-')" = nvidia ]; then
+			if [ "$(env_get AI_GPU | tr -d '\r')" = nvidia ]; then
 				dc exec -T ollama nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv 					|| warn "the GPU is not visible inside the container — see server/README.md, Self-hosted AI"
 			fi
 			;;
@@ -605,7 +611,15 @@ cmd_ai() {
 			# else; the harness is stdlib only, so nothing is installed.
 			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w 				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.bench 				--base-url http://ollama:11434/v1 --model "$model" --out results "$@"
 			;;
-		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model]" ;;
+		retrieval)
+			local emb; emb="${1:-$(env_get EMBED_MODEL | tr -d '\r')}"
+			[ -n "$emb" ] || die "no embedding model: run $0 ai setup, or name one"
+			say "retrieval with $emb (ai-engine/datasets/retrieval-v0, report in ai-engine/results/)"
+			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w \
+				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.retrieval \
+				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results
+			;;
+		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model]" ;;
 	esac
 }
 
@@ -638,6 +652,6 @@ case "${1:-help}" in
 	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac

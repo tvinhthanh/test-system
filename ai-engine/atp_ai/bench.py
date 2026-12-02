@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--api-key", default=os.environ.get("ATP_AI_API_KEY", "local"),
                     help="default: $ATP_AI_API_KEY (keeps a cloud key out of the process list), else 'local'")
     ap.add_argument("--cases", type=Path, default=Path("datasets/smoke/failures.jsonl"))
-    ap.add_argument("--contract", default="investigation-v1")
+    ap.add_argument("--contract", default="investigation-v2")
     ap.add_argument("--repeat", type=int, default=1, help="run every case this many times")
     ap.add_argument("--out", type=Path, default=Path("results"))
     ap.add_argument("--experiment", default="E03", help="name in the report: E02 cloud model, E03 local model")

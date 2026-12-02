@@ -47,25 +47,28 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        # Same major as deploy/compose.yml. UTF-8 locale is a hard requirement
-        # of the identity resolver (pg_trgm parity test); the image default
-        # is en_US.utf8.
-        image: postgres:17.5-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: atp_test
-        ports: ["5499:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d atp_test"
-          --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5499/atp_test?sslmode=disable
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
+
+      # The image compose runs (deploy/postgres: postgres:17.5-alpine +
+      # pgvector, QĐ-20), built here because a job service cannot be built.
+      # UTF-8 locale is a hard requirement of the identity resolver (pg_trgm
+      # parity test); the image default is en_US.utf8.
+      # A throwaway database on the runner's loopback only, removed with the
+      # job: trust authentication, no password (TEST_DATABASE_URL's is
+      # ignored under trust).
+      - name: Postgres 17 + pgvector
+        run: |
+          docker build -q -t atp/postgres:ci deploy/postgres
+          docker run -d --name pg -p 127.0.0.1:5499:5432 -e POSTGRES_USER=postgres -e POSTGRES_DB=atp_test \
+            -e POSTGRES_HOST_AUTH_METHOD=trust atp/postgres:ci
+          # Over TCP: the init-time server listens on the socket only, so a
+          # socket check could pass before the real server starts.
+          for i in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d atp_test -q && break; sleep 1; done
+          docker exec pg psql -h 127.0.0.1 -U postgres -d atp_test -Atc "SELECT name FROM pg_available_extensions WHERE name = 'vector'" | grep -qx vector
 
       - uses: actions/setup-go@v5
         with:

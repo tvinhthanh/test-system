@@ -12,7 +12,7 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 
 | Đường dẫn | Là gì |
 |---|---|
-| `contracts/investigation-v1.json` | Hợp đồng của investigation agent: system prompt, instruction, JSON schema, trần lượt/tool/token, bảng tool. **Bản sao** của `backend/internal/triage`; `TestInvestigationContract` ở Go đỏ khi hai bên lệch (`UPDATE_CONTRACT=1` ghi lại) |
+| `contracts/investigation-v2.json` | Hợp đồng của investigation agent: system prompt, instruction, JSON schema, trần lượt/tool/token, bảng tool. **Bản sao** của `backend/internal/triage`; `TestInvestigationContract` ở Go đỏ khi hai bên lệch (`UPDATE_CONTRACT=1` ghi lại) |
 | `atp_ai/replay.py` | Chạy lại vòng lặp của `runInvestigation` trên một case, với endpoint OpenAI-compatible bất kỳ; tool được trả lời từ evidence lưu trong case thay vì DB |
 | `atp_ai/contract.py` | Kiểm câu trả lời như server: hình dạng (như `llm.Validate`) và ý nghĩa (category hợp lệ, evidence chỉ trích nguồn đã quan sát) |
 | `atp_ai/metrics.py` | accuracy, macro-F1, percentile, khoảng tin cậy bootstrap 95 % |
@@ -21,6 +21,8 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 | `atp_ai/compare.py` | Bảng Markdown đặt các báo cáo cạnh nhau (dán vào `backend/GATES.md`) |
 | `atp_ai/casegen.py` | Hàm viết case đúng hình evidence của server |
 | `datasets/smoke/` | 8 failure **tổng hợp** viết tay. Chỉ để biết model chạy được agent hay không |
+| `atp_ai/retrieval.py` | Đo truy xuất: exact (như production), text (BM25), vector, hybrid (RRF) — Recall@5, MRR, P@1 |
+| `datasets/retrieval-v0/` | 34 failure **tổng hợp** chia theo 12 nguyên nhân (`cause`); `docs.jsonl` là document worker sẽ embed, sinh bằng `go run ./cmd/evalrules -docs` và được test Go giữ khớp |
 | `datasets/synthetic-v0/` | 32 failure **tổng hợp** (8 smoke + 24), 3–5 mỗi category, mỗi case có `note` giải thích nhãn. Nhiều case cố ý không lộ category qua câu lỗi. Dùng để so E01–E05 trên cùng đầu vào; **không phải golden set**, điểm trên nó không bao giờ được báo là chất lượng |
 
 Chỉ dùng thư viện chuẩn của Python ≥ 3.11: harness chạy trong container
@@ -64,6 +66,10 @@ python -m atp_ai.bench --experiment E02 --base-url https://api.openai.com/v1 --m
 
 # Bảng so sánh
 python -m atp_ai.compare results/E01-*.json results/E02-*.json results/E03-*.json
+
+# Truy xuất: text chạy được ở mọi nơi; vector + hybrid cần endpoint embedding
+python -m atp_ai.retrieval --docs datasets/retrieval-v0/docs.jsonl
+./server/atp.sh ai retrieval            # trên máy chủ, model EMBED_MODEL
 ```
 
 E02 gửi nội dung 32 case **tổng hợp** tới nhà cung cấp — không có dữ liệu thật nào trong đó.
