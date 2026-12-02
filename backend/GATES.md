@@ -18,6 +18,8 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 
 ## QĐ-20 — một lệnh đo trên máy chủ, 03-12-2026
 
+`server/ai-measure.sh` (một file chép sang máy chủ): clone/cập nhật repo, `init` cho `localhost` không hỏi, `ai setup`, `ai pull`, `ai up` (chỉ model server), `ai measure`, chép bản tổng hợp ra `~/atp-measure-latest.md`. Chạy thử toàn bộ trên laptop dev với `docker` giả (clone cục bộ làm "GitHub"): mọi bước đúng thứ tự, `.env` đúng (`localhost`, 8443, `AI=on`, `bge-m3`); dừng ở bước cuối vì `docker` giả không tạo báo cáo — đúng như mong đợi.
+
 `./server/atp.sh ai measure [model]`: model và GPU (`ollama list/ps`, `nvidia-smi`), tốc độ sinh (`ollama run --verbose`), agent trên 32 case tổng hợp (E03, `synthetic-v0`), truy xuất text/vector/hybrid (+rerank khi bật) nếu `EMBED=on`, rồi `atp_ai.summary` gom thành `ai-engine/results/measure-<thời điểm>.md`. Kiểm: `server/tests/ai.sh` (đủ năm bước, đúng model và tập), `python -m unittest` (trang đầy đủ, trang khi không có báo cáo). **Chưa chạy trên máy chủ thật.**
 
 ## QĐ-20 tuần 11 (một phần) — vận hành và ranh giới của AI tự host, 03-12-2026

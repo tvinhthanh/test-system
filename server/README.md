@@ -118,6 +118,20 @@ bash server/atp.sh ai bench          # replay the investigation agent on ai-engi
 bash server/atp.sh ai measure        # everything above in one go → ai-engine/results/measure-<time>.md
 ```
 
+**On another machine, one file:** `server/ai-measure.sh` does all of it —
+clones or updates the repository, writes a first-time localhost config
+without questions, `ai setup`, `ai pull`, starts only the model server
+(`ai up`), runs `ai measure` and copies the summary to
+`~/atp-measure-latest.md`. Download it and run it from Git Bash:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/tvinhthanh/test-system/main/server/ai-measure.sh
+bash ai-measure.sh
+```
+
+Options as environment variables: `MODEL=…`, `RERANK=1` (also the
+cross-encoder), `FULL=1` (whole stack), `BRANCH=…`, `DIR=…`.
+
 `ai measure` is the one to run after setting up: it records the models and
 GPU, the generation speed, the agent on 32 synthetic cases (E03) and, with
 embeddings on, text vs vector vs hybrid retrieval (plus rerank when on), and
