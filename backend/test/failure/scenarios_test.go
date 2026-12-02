@@ -63,6 +63,11 @@ func TestKillAPIMidBatchThenReplay(t *testing.T) {
 	time.Sleep(120 * time.Millisecond)
 	api.Kill()
 	wg.Wait()
+	// A batch whose COMMIT reached Postgres just before the kill still
+	// commits after it, on a backend that outlives the process: counted too
+	// early, that batch shows up as 25 "extra" duplicates on replay (the CI
+	// failure of 30-11). Its backends go first, as in the worker scenario.
+	h.Terminate(api)
 	committed := h.Count(`SELECT count(*) FROM run_events e JOIN runs r ON r.id = e.run_id WHERE r.local_run_id = $1`, local)
 	t.Logf("killed api: %d/%d batches acked, %d events committed, first failure: %v", len(acked), batches, committed, firstErr)
 	if committed < len(acked)*per {
