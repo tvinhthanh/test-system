@@ -121,11 +121,23 @@ bash server/atp.sh ai bench          # replay the investigation agent on ai-engi
 the worker embeds failed results of the last 30 days, and investigations see
 the failures closest in meaning that people already decided.
 
+Optional reranking: `bash server/atp.sh ai rerank on` downloads the
+cross-encoder `BAAI/bge-reranker-v2-m3` (~2.2 GB) into the `tei` volume and
+sets `RERANK_URL`; `up` then starts `tei` on the CPU. It scores the closest
+failures again before an investigation sees them. `ai rerank off` turns it
+off.
+
 Another model: `ai setup <tag>` then `ai pull`, `restart`. Sizing for a 4 GB
 GPU (ADR-002 §2.1b): 3–4B models at 4-bit fit whole; 7–8B spill onto the CPU
 and slow down sharply. Ollama sits on the internal `ainet` network with the
 api and worker only; `ai pull` uses a separate one-off container with
 egress.
+
+**Monitoring.** With `EMBED=on` the worker exports
+`triage_embed_last_success_timestamp_seconds` and `triage_embed_errors_total`;
+Prometheus raises `EmbeddingsStalled` after 15 minutes without a successful
+embedding sweep (usually: the ollama service is down or the model is not
+pulled — `ai status`).
 
 **Postgres image.** Since QĐ-20 week 4, `up` builds `atp/postgres:17.5-pgvector`
 (`backend/deploy/postgres/Dockerfile`): the same `postgres:17.5-alpine` with

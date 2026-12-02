@@ -28,6 +28,7 @@
 #   ai bench [model] [args…]        replay the investigation agent on ai-engine's smoke cases
 #                                   against the local model; report in ai-engine/results/
 #   ai retrieval [model]            text vs vector vs hybrid on ai-engine's retrieval set
+#   ai rerank on|off                cross-encoder reranking (tei, CPU): downloads the model, sets RERANK_URL
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
 # Requirements: docker (with compose v2; the dashboard is built in a Node
@@ -45,7 +46,8 @@ export MSYS_NO_PATHCONV=1
 host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 # URLCHECK=on in the config also runs the URL checker, SANDBOX=on sandboxd
 # and its two images, AI=on the model server (compose profiles);
-# AI_GPU=nvidia gives the model server the GPU (compose.gpu.yml).
+# AI_GPU=nvidia gives the model server the GPU (compose.gpu.yml); RERANK=on
+# adds the cross-encoder (tei).
 dc() {
 	local profile=() files=(-f "$(host_path "$DEPLOY/compose.yml")")
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^URLCHECK=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
@@ -56,6 +58,9 @@ dc() {
 	fi
 	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^AI=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
 		profile+=(--profile ai)
+		if [ "$(grep -E '^RERANK=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
+			profile+=(--profile rerank)
+		fi
 		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = nvidia ]; then
 			files+=(-f "$(host_path "$DEPLOY/compose.gpu.yml")")
 		fi
@@ -539,6 +544,8 @@ AI_DEFAULT_MODEL=llama3.2:3b
 # The embedding model for "similar failures by meaning" (EMBED, QĐ-20 week 4):
 # multilingual, ~1.2 GB, no query/document prefixes to get wrong.
 AI_EMBED_MODEL=bge-m3
+# The cross-encoder for reranking (week 7): multilingual, ~2.2 GB on disk.
+AI_RERANK_MODEL=BAAI/bge-reranker-v2-m3
 
 # env_set KEY VALUE: replace the key's line in the config, or append it.
 env_set() {
@@ -611,13 +618,34 @@ cmd_ai() {
 			# else; the harness is stdlib only, so nothing is installed.
 			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w 				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.bench 				--base-url http://ollama:11434/v1 --model "$model" --out results "$@"
 			;;
+		rerank)
+			case "${1:-}" in
+				on)
+					[ "$(env_get EMBED | tr -d '\r')" = on ] || die "reranking needs embeddings: run $0 ai setup first"
+					local dir; dir="${AI_RERANK_MODEL##*/}"
+					say "downloading $AI_RERANK_MODEL into the tei volume (the only step that uses the internet)"
+					dc run --rm tei-pull "$AI_RERANK_MODEL" "$dir"
+					env_set RERANK on
+					env_set RERANK_URL http://tei:80
+					env_set RERANK_MODEL_DIR "$dir"
+					say "RERANK=on — next: $0 up"
+					;;
+				off)
+					env_set RERANK off
+					env_set RERANK_URL ""
+					say "RERANK=off — next: $0 up (tei stops, investigations use cosine thresholds)"
+					;;
+				*) die "usage: $0 ai rerank on|off" ;;
+			esac
+			;;
 		retrieval)
 			local emb; emb="${1:-$(env_get EMBED_MODEL | tr -d '\r')}"
 			[ -n "$emb" ] || die "no embedding model: run $0 ai setup, or name one"
 			say "retrieval with $emb (ai-engine/datasets/retrieval-v0, report in ai-engine/results/)"
 			docker run --rm --network atp_ainet -v "$(host_path "$ROOT/ai-engine"):/w" -w /w \
 				"${AI_BENCH_IMAGE:-python:3.12.10-slim}" python -m atp_ai.retrieval \
-				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results
+				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results \
+				$([ "$(env_get RERANK | tr -d '\r')" = on ] && echo "--rerank-url http://tei:80")
 			;;
 		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model]" ;;
 	esac
@@ -652,6 +680,6 @@ case "${1:-help}" in
 	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac

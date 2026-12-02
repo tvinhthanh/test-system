@@ -116,6 +116,12 @@ func (f *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, er
 	return out, nil
 }
 
+type rerankFunc func(ctx context.Context, query string, texts []string) ([]float64, error)
+
+func (f rerankFunc) Rerank(ctx context.Context, query string, texts []string) ([]float64, error) {
+	return f(ctx, query, texts)
+}
+
 type fakeSource struct{ items []PendingFailure }
 
 func (f *fakeSource) FailuresAwaitingEmbedding(_ context.Context, model string, _ time.Duration, limit int) ([]PendingFailure, error) {
@@ -202,6 +208,31 @@ func TestSemanticFailuresAgainstPostgres(t *testing.T) {
 	if n, err := s.EmbedPending(ctx, &fakeSource{}, 10); err != nil || n != 0 {
 		t.Errorf("empty source: %d, %v", n, err)
 	}
+	// With a reranker (week 7) it decides instead of the cosine: the far
+	// certificate failure it scores high comes in, the cart ones it scores
+	// low go. A reranker that fails leaves the cosine rules in charge.
+	s.rerank = rerankFunc(func(_ context.Context, _ string, texts []string) ([]float64, error) {
+		out := make([]float64, len(texts))
+		for i, t := range texts {
+			if strings.Contains(t, "certificate") {
+				out[i] = 0.93
+			} else {
+				out[i] = 0.1
+			}
+		}
+		return out, nil
+	})
+	got = s.semanticFailures(ctx, project, current, failureEvidence("cart shows 2 items, want 0"))
+	if len(got) != 1 || got[0].Category != CategoryEnvInfra || got[0].Rerank != 0.93 {
+		t.Fatalf("with a reranker: %+v, want only env_infra at 0.93", got)
+	}
+	s.rerank = rerankFunc(func(context.Context, string, []string) ([]float64, error) { return nil, context.DeadlineExceeded })
+	got = s.semanticFailures(ctx, project, current, failureEvidence("cart shows 2 items, want 0"))
+	if len(got) != 1 || got[0].Category != CategoryEnvData || got[0].Rerank != 0 {
+		t.Fatalf("with a failing reranker: %+v, want the cosine result back", got)
+	}
+	s.rerank = nil
+
 	// Without an embedder: no semantic evidence, evidence unchanged.
 	s.embed = nil
 	raw := failureEvidence("x")

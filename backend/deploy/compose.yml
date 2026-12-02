@@ -279,6 +279,35 @@ services:
       - ollama:/root/.ollama
     restart: "no"
 
+  # Cross-encoder reranking of the closest failures (QĐ-20 week 7):
+  # RERANK=on adds this profile (./server/atp.sh ai rerank on). CPU, so the
+  # GPU stays with the answering model; on ainet, no internet — the model
+  # comes in through tei-pull.
+  tei:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.5}
+    profiles: ["rerank"]
+    command: ["--model-id", "/data/${RERANK_MODEL_DIR:-bge-reranker-v2-m3}", "--port", "80"]
+    environment:
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - tei:/data
+    networks: [ainet]
+    expose: ["80"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  # One-off: downloads the reranker into the tei volume (default network,
+  # so it has egress). ./server/atp.sh ai rerank on runs it.
+  tei-pull:
+    image: ${AI_BENCH_IMAGE:-python:3.12.10-slim}
+    profiles: ["aipull"]
+    entrypoint: ["/bin/sh", "-c", "pip install -q huggingface_hub==0.26.2 && python -c \"import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir='/data/' + sys.argv[2])\" \"$$0\" \"$$1\""]
+    volumes:
+      - tei:/data
+    restart: "no"
+
   admin:
     <<: *app
     entrypoint: ["/app/admin"]
@@ -357,3 +386,4 @@ volumes:
   caddy_data:
   caddy_config:
   ollama:
+  tei:

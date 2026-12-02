@@ -16,6 +16,46 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 tuần 11 (một phần) — vận hành và ranh giới của AI tự host, 03-12-2026
+
+| Phần | Kiểm bằng |
+|---|---|
+| Chỉ `cmd/` được import `platform/embed` và `platform/rerank`; module nghiệp vụ chỉ khai interface (`triage.Embedder`, `triage.Reranker`), nên không module nào trỏ lời gọi model đi nơi khác | `TestModelServersOnlyFromCmd` (`test/arch`) |
+| Worker (khi `EMBED=on`): `triage_embed_last_success_timestamp_seconds` (khởi tạo bằng lúc boot) và `triage_embed_errors_total`; alert `EmbeddingsStalled` khi 15 phút không có lượt embed thành công — Ollama chết không còn là "evidence lặng lẽ biến mất" | `promtool check` (CI), đọc code; chưa thấy alert nổ thật |
+
+Đã rà lại phần đã build ở tuần 4–7: mọi truy vấn vector/hybrid/quyết định lọc `project_id` trước (`NearestFailures`, `HybridFailures`, `semanticFailures`); `FailuresAwaitingEmbedding` đi qua mọi project có chủ đích (worker, không có người dùng); vector, `doc_tsv`, `doc_text` bị xóa cùng purge result/run/project; document được redact trước khi lưu và trước khi gửi tới model server; model server ở mạng `ainet` không ra internet.
+
+## QĐ-20 tuần 9 (phần đo) — hiệu chỉnh confidence, 03-12-2026
+
+`ai-engine/atp_ai/metrics.calibration`: ECE (5 khoảng đều), Brier, bảng reliability; mỗi báo cáo `bench`/`score` có `summary.calibration`, bảng `compare` có cột ECE và Brier. Chạy lại E01 trên `synthetic-v0`:
+
+| Thí nghiệm | Accuracy | Confidence trung bình | ECE | Brier |
+|---|---:|---:|---:|---:|
+| E01 `rules-v1` | 0.56 | 0.63 | 0.13 | 0.22 |
+
+| Khoảng confidence | Case | Confidence trung bình | Đúng |
+|---|---:|---:|---:|
+| 0.4–0.6 | 13 | 0.55 | 0.31 |
+| 0.6–0.8 | 19 | 0.68 | 0.74 |
+
+Đọc: luật **tự tin quá mức** ở khoảng 0,4–0,6 — đúng nhóm "assertion nào cũng là `app_bug`" (0,45–0,55) — và gần khớp ở 0,6–0,8. Không có câu trả lời nào trên 0,8 hay dưới 0,4. 32 case tổng hợp: chỉ để có con số đầu và công cụ, không phải kết luận về luật trong production (ở đó confidence còn được hiệu chỉnh theo tỉ lệ người accept, `rulesTrackRecord`).
+
+## QĐ-20 tuần 7 — rerank bằng cross-encoder (TEI), 01-12-2026
+
+Có reranker (`RERANK_URL`, service `tei` profile `rerank`, `BAAI/bge-reranker-v2-m3` trên CPU): 20 ứng viên hybrid có document lưu sẵn (migration 0055 `doc_text`, document đã redact ≤ 2 KB) được chấm lại; giữ khi điểm ≥ 0,5, bất kể cosine. Reranker lỗi hoặc không có → ngưỡng cosine như tuần 6. Mỗi nhóm có thêm `rerank` (điểm cao nhất). Luật không đổi.
+
+| Phần | Kiểm bằng |
+|---|---|
+| `platform/rerank`: giữ thứ tự văn bản dù TEI trả theo điểm, từ chối điểm ngoài [0, 1], trùng/thiếu index, input rỗng/quá dài/quá nhiều | `go test ./internal/platform/rerank` |
+| `RERANK_URL` không có `EMBED=on`, hoặc URL không http → không khởi động | `go test ./internal/platform/config` |
+| Có reranker: ứng viên cosine thấp nhưng điểm cao được giữ, cosine cao nhưng điểm thấp bị bỏ; reranker lỗi → quay về cosine | `TestSemanticFailuresAgainstPostgres` — **chỉ CI** |
+| `atp.sh ai rerank on|off`: tải model vào volume `tei` qua `tei-pull`, đặt `RERANK`/`RERANK_URL`, profile `rerank` theo công tắc | `server/tests/ai.sh` |
+| Harness: cách `hybrid+rerank` (TEI chấm top 20 của hybrid) | `python -m unittest` |
+
+**Phát hiện khi làm:** từ tuần 1, mười chỗ `tr -d '\r'` trong `server/atp.sh` thực ra là `tr -d '<xuống dòng>'` (heredoc biến `\r` thành ký tự thật), nên `.env` lưu kiểu Windows (CRLF) làm sai `AI=on`, `AI_GPU`, tên model **trên Linux**. Git Bash tự bỏ `\r` nên laptop dev không thấy. Đã sửa trên nhánh của PR #28 (commit riêng), test CRLF mới trong `server/tests/ai.sh`.
+
+**Chưa đo:** độ trễ rerank trên CPU của laptop máy chủ, và điểm `hybrid+rerank` trên `retrieval-v0` (`./server/atp.sh ai rerank on`, `up`, `ai retrieval`).
+
 ## QĐ-20 tuần 6 — hybrid: full-text + vector, trộn RRF, 01-12-2026
 
 Migration 0054: cột `doc_tsv` (`to_tsvector('simple', …)`, GIN) cạnh vector, chỉ khi bảng có (pgvector). `triage.HybridFailures`: top 20 theo vector + top 20 theo full-text (OR các từ của document, `ts_rank_cd`), trộn bằng reciprocal rank fusion (k = 60); khoảng cách cosine tính cho cả ứng viên chỉ đến từ chữ. `semanticFailures` giữ ứng viên khi cosine ≥ 0,80, hoặc khi nằm trong top 5 theo chữ và cosine ≥ 0,60. Luật không đổi (vẫn hành động ở cosine ≥ 0,85).

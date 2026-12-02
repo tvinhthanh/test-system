@@ -41,6 +41,30 @@ class RetrievalTest(unittest.TestCase):
         self.assertAlmostEqual(m["mrr"], 0.5)
         self.assertEqual(m["p@1"], 0.0)
 
+    def test_rerank_list_orders_by_tei_scores(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                scores = [{"index": i, "score": 0.9 if "match" in t else 0.1} for i, t in enumerate(body["texts"])]
+                data = json.dumps(sorted(scores, key=lambda s: -s["score"])).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        docs = {"a": "no", "b": "a match", "c": "nope"}
+        got = retrieval.rerank_list(f"http://127.0.0.1:{srv.server_port}", "q", ["a", "b", "c"], docs)
+        self.assertEqual(got[0], "b")
+
     def test_error_key_matches_identical_first_lines(self):
         a = "test: t\nerror: Error: page.goto: net::ERR_X at https://h/\nstack:"
         b = "test: u\nerror: error:   page.goto: net::err_x at https://h/\n"

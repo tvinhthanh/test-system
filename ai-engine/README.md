@@ -21,7 +21,7 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 | `atp_ai/compare.py` | Bảng Markdown đặt các báo cáo cạnh nhau (dán vào `backend/GATES.md`) |
 | `atp_ai/casegen.py` | Hàm viết case đúng hình evidence của server |
 | `datasets/smoke/` | 8 failure **tổng hợp** viết tay. Chỉ để biết model chạy được agent hay không |
-| `atp_ai/retrieval.py` | Đo truy xuất: exact (như production), text (BM25), vector, hybrid (RRF) — Recall@5, MRR, P@1 |
+| `atp_ai/retrieval.py` | Đo truy xuất: exact (như production), text (BM25), vector, hybrid (RRF), hybrid+rerank (TEI) — Recall@5, MRR, P@1 |
 | `datasets/retrieval-v0/` | 34 failure **tổng hợp** chia theo 12 nguyên nhân (`cause`); `docs.jsonl` là document worker sẽ embed, sinh bằng `go run ./cmd/evalrules -docs` và được test Go giữ khớp |
 | `datasets/synthetic-v0/` | 32 failure **tổng hợp** (8 smoke + 24), 3–5 mỗi category, mỗi case có `note` giải thích nhãn. Nhiều case cố ý không lộ category qua câu lỗi. Dùng để so E01–E05 trên cùng đầu vào; **không phải golden set**, điểm trên nó không bao giờ được báo là chất lượng |
 
@@ -86,6 +86,7 @@ E02 gửi nội dung 32 case **tổng hợp** tới nhà cung cấp — không c
 | `secondsP50`, `secondsP95` | Thời gian một investigation (mọi lượt). Trần của server: 3 phút |
 | `completionTokensPerSecond` | Token sinh ra / thời gian gọi, **gồm** cả xử lý prompt — thấp hơn "eval rate" của `ai try` |
 | `confusion` | nhãn đúng → nhãn dự đoán → số case (`error` khi không ra kết luận) |
+| `calibration` | confidence có khớp tỉ lệ đúng không: `ece` (0 là khớp hoàn hảo), `brier` (thấp là tốt; luôn nói 0,5 được 0,25), `bins` cho biểu đồ reliability |
 | `promptTokensMax` | Prompt lớn nhất đã gửi; so với `OLLAMA_CONTEXT_LENGTH` (8192) — vượt thì Ollama cắt bớt prompt và model thấy thiếu evidence |
 
 `results/` không vào git. Kết quả đáng giữ được chép tay vào `backend/GATES.md`.

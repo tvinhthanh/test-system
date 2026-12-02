@@ -40,6 +40,17 @@ type PendingFailure struct {
 	Evidence  json.RawMessage
 }
 
+// Reranker scores (query, text) pairs with a cross-encoder
+// (platform/rerank.Client, week 7): 0 to 1, higher is closer.
+type Reranker interface {
+	Rerank(ctx context.Context, query string, texts []string) ([]float64, error)
+}
+
+// WithReranker turns on reranking of the closest failures (RERANK_URL).
+func WithReranker(r Reranker) Option {
+	return func(s *service) { s.rerank = r }
+}
+
 // WithEmbeddings turns on embedding (EMBED=on).
 func WithEmbeddings(e Embedder) Option {
 	return func(s *service) { s.embed = e }
@@ -56,6 +67,11 @@ const (
 	// lower cosine when it ranks among the first few on words.
 	semanticTextTop           = 5
 	semanticTextMinSimilarity = 0.60
+	// With a reranker, a candidate it scores at least this stays whatever
+	// its cosine; one it scores lower goes (a cross-encoder reads both
+	// documents, a cosine only compares their summaries). Uncalibrated, like
+	// the cosine thresholds: retrieval-v0 on the server is the first measure.
+	semanticRerankMin = 0.5
 	// The rules act on a group only from this similarity (ADR-002 §2.3: the
 	// threshold is to be calibrated on the evaluation set once real
 	// confirmed failures exist — until then deliberately strict).
@@ -118,7 +134,8 @@ type SemanticFailure struct {
 	// MARKED_KNOWN_ISSUE). Accepted is not proof of the cause (§2.5).
 	Label      string    `json:"label"`
 	Failures   int       `json:"failures"`
-	Similarity float64   `json:"similarity"` // best, 1 = same direction
+	Similarity float64   `json:"similarity"`       // best cosine, 1 = same direction
+	Rerank     float64   `json:"rerank,omitempty"` // best cross-encoder score, with a reranker
 	LastAt     time.Time `json:"lastDecidedAt"`
 }
 
@@ -177,11 +194,16 @@ func (s *service) semanticFailures(ctx context.Context, projectID, resultID stri
 	if err != nil || len(near) == 0 {
 		return nil
 	}
+	reranked := s.rerankScores(ctx, doc.Text, near)
 	sim := map[string]float64{}
 	ids := make([]string, 0, len(near))
 	for _, n := range near {
 		cos := 1 - n.Distance
-		if cos >= semanticMinSimilarity || (n.TextRank >= 1 && n.TextRank <= semanticTextTop && cos >= semanticTextMinSimilarity) {
+		keep := cos >= semanticMinSimilarity || (n.TextRank >= 1 && n.TextRank <= semanticTextTop && cos >= semanticTextMinSimilarity)
+		if r, ok := reranked[n.ResultID]; ok {
+			keep = r >= semanticRerankMin
+		}
+		if keep {
 			sim[n.ResultID] = 1 - n.Distance
 			ids = append(ids, n.ResultID)
 		}
@@ -223,6 +245,9 @@ func (s *service) semanticFailures(ctx context.Context, projectID, resultID stri
 		if sim[id] > g.Similarity {
 			g.Similarity = sim[id]
 		}
+		if r := reranked[id]; r > g.Rerank {
+			g.Rerank = float64(int(r*1000+0.5)) / 1000
+		}
 		if labelRank[label] > labelRank[g.Label] {
 			g.Label = label
 		}
@@ -244,6 +269,34 @@ func (s *service) semanticFailures(ctx context.Context, projectID, resultID stri
 		}
 		return out[i].Category < out[j].Category
 	})
+	return out
+}
+
+// rerankScores scores the candidates that have a stored document with the
+// cross-encoder; empty without a reranker or when it fails (the cosine rules
+// then decide, as before week 7).
+func (s *service) rerankScores(ctx context.Context, query string, near []HybridNeighbor) map[string]float64 {
+	out := map[string]float64{}
+	if s.rerank == nil {
+		return out
+	}
+	var ids, texts []string
+	for _, n := range near {
+		if strings.TrimSpace(n.Text) != "" {
+			ids = append(ids, n.ResultID)
+			texts = append(texts, n.Text)
+		}
+	}
+	if len(texts) == 0 {
+		return out
+	}
+	scores, err := s.rerank.Rerank(ctx, query, texts)
+	if err != nil || len(scores) != len(ids) {
+		return out
+	}
+	for i, id := range ids {
+		out[id] = scores[i]
+	}
 	return out
 }
 

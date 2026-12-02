@@ -103,6 +103,16 @@ groups:
         annotations:
           summary: "{{ $value }} jobs exhausted their attempts — run.finished results are unresolved until someone looks"
 
+      # QĐ-20: with EMBED=on the worker embeds failures every minute; without
+      # this, an Ollama that died only shows as investigations quietly losing
+      # their "similar failures" evidence. Absent with EMBED=off.
+      - alert: EmbeddingsStalled
+        expr: time() - triage_embed_last_success_timestamp_seconds > 900
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "No embedding sweep has succeeded for {{ $value | humanizeDuration }} — check the ollama service (./server/atp.sh ai status) and worker logs"
+
       # The api reports -1 when it cannot read the database at scrape time.
       - alert: ApiCannotReadDatabase
         expr: queue_backlog_jobs < 0

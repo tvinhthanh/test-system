@@ -19,15 +19,17 @@ def fmt(x: float, digits: int = 2) -> str:
 
 def table(reports: list[dict]) -> str:
     rows = [
-        "| Thí nghiệm | Model | Dữ liệu | Case | Ra kết luận | Accuracy | Macro-F1 [95 % CI] | Giây p50 / p95 |",
-        "|---|---|---|---:|---:|---:|---|---|",
+        "| Thí nghiệm | Model | Dữ liệu | Case | Ra kết luận | Accuracy | Macro-F1 [95 % CI] | ECE | Brier | Giây p50 / p95 |",
+        "|---|---|---|---:|---:|---:|---|---:|---:|---|",
     ]
     for r in reports:
         s = r["summary"]
         low, high = s["macroF1CI95"]
+        cal = s.get("calibration") or {}
         rows.append(
             f"| {r['experiment']} | `{r['model']}` | {', '.join(r.get('datasetLabels', []))} | {s['cases']} "
             f"| {fmt(s['doneRate'] * 100, 0)} % | {fmt(s['accuracy'])} | {fmt(s['macroF1'])} [{fmt(low)}, {fmt(high)}] "
+            f"| {fmt(cal.get('ece', math.nan))} | {fmt(cal.get('brier', math.nan))} "
             f"| {fmt(s['secondsP50'], 1)} / {fmt(s['secondsP95'], 1)} |"
         )
     if any("synthetic" in r.get("datasetLabels", []) for r in reports):

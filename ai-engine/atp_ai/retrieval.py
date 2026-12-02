@@ -116,6 +116,22 @@ def exact_rank(docs: dict[str, str], query_id: str) -> list[str]:
     return sorted(i for i in docs if i != query_id and key and error_key(docs[i]) == key)
 
 
+def rerank_list(rerank_url: str, query: str, candidates: list[str], docs: dict[str, str]) -> list[str]:
+    """Order candidates by a TEI /rerank cross-encoder (what triage does with
+    RERANK_URL); candidates it is not given keep their place after."""
+    if not candidates:
+        return []
+    req = urllib.request.Request(
+        rerank_url.rstrip("/") + "/rerank",
+        data=json.dumps({"query": query, "texts": [docs[c] for c in candidates], "raw_scores": False, "truncate": True}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=600) as resp:
+        scores = {candidates[s["index"]]: s["score"] for s in json.load(resp)}
+    return sorted(candidates, key=lambda c: (-scores.get(c, -1.0), c))
+
+
 def rrf(*lists: list[str], k: int = RRF_K, cut: int = LIST_CUT) -> list[str]:
     score: dict[str, float] = {}
     for lst in lists:
@@ -153,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-url", help="OpenAI-compatible /v1 for the vector half; text only without it")
     ap.add_argument("--model", default="bge-m3")
     ap.add_argument("--api-key", default="local")
+    ap.add_argument("--rerank-url", help="TEI root (http://tei:80) to rerank the hybrid top 20; needs --base-url")
     ap.add_argument("--out", type=Path, default=Path("results"))
     args = ap.parse_args(argv)
 
@@ -179,8 +196,14 @@ def main(argv: list[str] | None = None) -> int:
         took = time.perf_counter() - started
         vector = {q: cosine_rank(vecs, q) for q in docs}
         results["vector"] = evaluate(vector, cause)
-        results["hybrid"] = evaluate({q: rrf(vector[q], text[q]) for q in docs}, cause)
+        hybrid = {q: rrf(vector[q], text[q]) for q in docs}
+        results["hybrid"] = evaluate(hybrid, cause)
         results["vector"]["embedSecondsPerDoc"] = took / len(docs)
+        if args.rerank_url:
+            started = time.perf_counter()
+            reranked = {q: rerank_list(args.rerank_url, docs[q], hybrid[q][:LIST_CUT], docs) for q in docs}
+            results["hybrid+rerank"] = evaluate(reranked, cause)
+            results["hybrid+rerank"]["rerankSecondsPerQuery"] = (time.perf_counter() - started) / len(docs)
 
     report = {
         "experiment": "retrieval",

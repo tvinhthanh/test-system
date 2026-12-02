@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import contract as contract_mod
-from .metrics import accuracy, bootstrap_ci, macro_f1, percentile
+from .metrics import accuracy, bootstrap_ci, calibration, macro_f1, percentile
 from .replay import Endpoint, Outcome, replay
 
 
@@ -70,6 +70,12 @@ def summarize(cases: list[dict[str, Any]], outcomes: list[Outcome]) -> dict[str,
         "promptTokensMax": max((t.prompt_tokens for o in outcomes for t in o.turns), default=0),
         # gold category -> predicted category ("error" when no hypothesis) -> count
         "confusion": confusion,
+        # Stated confidence vs how often it was right, over labelled answers
+        # that gave one (an error has no confidence to judge).
+        "calibration": calibration(
+            [o.confidence for o in labelled if o.status == "done"],
+            [o.category == by_id[o.case_id]["expected"] for o in labelled if o.status == "done"],
+        ),
     }
 
 

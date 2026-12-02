@@ -121,6 +121,11 @@ type Config struct {
 	Embed        bool
 	EmbedBaseURL string
 	EmbedModel   string
+	// RerankURL (optional, week 7): a Text Embeddings Inference service
+	// whose /rerank scores the closest failures again with a cross-encoder
+	// (compose: http://tei:80). Needs EMBED=on — it reranks what embeddings
+	// found.
+	RerankURL string
 	// Signup turns on self-serve sign-up with role approval (SIGNUP=on|off,
 	// default off: accounts only by seed, invitation or OAuth into an
 	// existing one). ADR-001 variant A, QĐ-17. Needs MAIL=smtp: the link
@@ -216,6 +221,15 @@ func Load() (Config, error) {
 	}
 	c.EmbedBaseURL = strings.TrimSuffix(strings.TrimSpace(os.Getenv("EMBED_BASE_URL")), "/")
 	c.EmbedModel = strings.TrimSpace(os.Getenv("EMBED_MODEL"))
+	c.RerankURL = strings.TrimSuffix(strings.TrimSpace(os.Getenv("RERANK_URL")), "/")
+	if c.RerankURL != "" {
+		if !c.Embed {
+			return c, fmt.Errorf("RERANK_URL needs EMBED=on: it reranks the failures embeddings found")
+		}
+		if u, err := url.Parse(c.RerankURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return c, fmt.Errorf("RERANK_URL=%q: want http(s)://host[:port]", c.RerankURL)
+		}
+	}
 	if c.Embed {
 		if u, err := url.Parse(c.EmbedBaseURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return c, fmt.Errorf("EMBED=on needs EMBED_BASE_URL=http(s)://host[:port]/v1, got %q", c.EmbedBaseURL)

@@ -35,6 +35,7 @@ import (
 	_ "github.com/vinh/automation-testing-platform/backend/internal/platform/objstore/s3"     // OBJSTORE=s3
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/pg"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/queue"
+	"github.com/vinh/automation-testing-platform/backend/internal/platform/rerank"
 	"github.com/vinh/automation-testing-platform/backend/internal/platform/sandbox"
 	"github.com/vinh/automation-testing-platform/backend/internal/query"
 	"github.com/vinh/automation-testing-platform/backend/internal/results"
@@ -148,6 +149,14 @@ func main() {
 			os.Exit(2)
 		}
 		triOpts = append(triOpts, triage.WithEmbeddings(embedder))
+	}
+	if cfg.RerankURL != "" {
+		rr, err := rerank.New(cfg.RerankURL)
+		if err != nil {
+			logger.Error("boot", "err", err)
+			os.Exit(2)
+		}
+		triOpts = append(triOpts, triage.WithReranker(rr))
 	}
 	tri := triage.New(db, res, triOpts...)
 	if cfg.Embed {
@@ -354,6 +363,12 @@ func main() {
 	}()
 
 	if embedder != nil {
+		// Registered only with EMBED=on, starting at boot: an endpoint that
+		// never answers shows as stale from the first minutes, not as "never
+		// measured" (alert EmbeddingsStalled).
+		embedOK := reg.Gauge("triage_embed_last_success_timestamp_seconds", "Last time the embedding sweep completed without error (QĐ-20).")
+		embedOK.Set(float64(time.Now().Unix()))
+		embedErrors := reg.Counter("triage_embed_errors_total", "Embedding sweeps that failed: endpoint down, bad answer, database (QĐ-20).")
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -365,9 +380,11 @@ func main() {
 				for i := 0; i < 10; i++ {
 					n, err := tri.EmbedPending(ctx, src, embedBatch)
 					if err != nil {
+						embedErrors.Inc()
 						logger.Error("embed failures", "err", err)
 						return
 					}
+					embedOK.Set(float64(time.Now().Unix()))
 					if n > 0 {
 						embedded.Add(float64(n))
 					}

@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from atp_ai import bench, compare, contract, score
-from atp_ai.metrics import accuracy, bootstrap_ci, macro_f1, percentile
+from atp_ai.metrics import accuracy, bootstrap_ci, calibration, macro_f1, percentile
 from atp_ai.replay import Endpoint, go_json, replay
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,6 +146,18 @@ class MetricsTest(unittest.TestCase):
         low, high = bootstrap_ci(gold, pred)
         self.assertLessEqual(low, macro_f1(gold, pred))
         self.assertGreaterEqual(high, macro_f1(gold, pred))
+
+    def test_calibration(self):
+        # Says 0.9, right 9 times in 10: calibrated. Says 0.9, right half the time: not.
+        good = calibration([0.9] * 10, [True] * 9 + [False])
+        self.assertAlmostEqual(good["ece"], 0.0, places=6)
+        bad = calibration([0.9] * 10, [True] * 5 + [False] * 5)
+        self.assertAlmostEqual(bad["ece"], 0.4, places=6)
+        self.assertAlmostEqual(bad["brier"], (5 * 0.01 + 5 * 0.81) / 10)
+        self.assertEqual(sum(b["n"] for b in bad["bins"]), 10)
+        edge = calibration([1.0, 0.0], [True, False])
+        self.assertEqual((edge["ece"], edge["brier"]), (0.0, 0.0))
+        self.assertTrue(math.isnan(calibration([], [])["ece"]))
 
     def test_bench_end_to_end(self):
         s = Scripted([answer(category=c["expected"]) for c in CASES])
