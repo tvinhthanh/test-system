@@ -115,7 +115,13 @@ bash server/atp.sh up                # start the stack with the ollama service
 bash server/atp.sh ai status         # models present, loaded on GPU or CPU, GPU memory
 bash server/atp.sh ai try            # one answer with timings: "eval rate" is tokens/s
 bash server/atp.sh ai bench          # replay the investigation agent on ai-engine's smoke cases
+bash server/atp.sh ai measure        # everything above in one go → ai-engine/results/measure-<time>.md
 ```
+
+`ai measure` is the one to run after setting up: it records the models and
+GPU, the generation speed, the agent on 32 synthetic cases (E03) and, with
+embeddings on, text vs vector vs hybrid retrieval (plus rerank when on), and
+writes one Markdown page to send back.
 
 `ai setup` also turns on failure embeddings (`EMBED=on`, model `bge-m3`):
 the worker embeds failed results of the last 30 days, and investigations see

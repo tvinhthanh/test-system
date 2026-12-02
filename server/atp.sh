@@ -29,6 +29,8 @@
 #                                   against the local model; report in ai-engine/results/
 #   ai retrieval [model]            text vs vector vs hybrid on ai-engine's retrieval set
 #   ai rerank on|off                cross-encoder reranking (tei, CPU): downloads the model, sets RERANK_URL
+#   ai measure [model]              all of status, try, bench (E03, 32 cases) and retrieval in one go;
+#                                   writes ai-engine/results/measure-<time>.md to send back
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
 # Requirements: docker (with compose v2; the dashboard is built in a Node
@@ -638,6 +640,30 @@ cmd_ai() {
 				*) die "usage: $0 ai rerank on|off" ;;
 			esac
 			;;
+		measure)
+			local model; model=$(ai_model "${1:-}")
+			local res="$ROOT/ai-engine/results" stamp; stamp=$(date -u +%Y%m%dT%H%M%SZ)
+			mkdir -p "$res"
+			say "1/4 machine and models"
+			{ dc exec -T ollama ollama list; dc exec -T ollama ollama ps
+			  if [ "$(env_get AI_GPU | tr -d '\r')" = nvidia ]; then dc exec -T ollama nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv; fi
+			} 2>&1 | tee "$res/status-$stamp.txt" || true
+			say "2/4 generation speed with $model"
+			dc exec -T ollama ollama run --verbose "$model" 'In one sentence: why would a Playwright locator.click time out after 30000ms?' 2>&1 \
+				| tee "$res/try-$stamp.txt" || true
+			say "3/4 investigation agent on 32 synthetic cases (several minutes)"
+			"$0" ai bench "$model" --experiment E03 --cases datasets/synthetic-v0/failures.jsonl || warn "bench failed — the summary says so"
+			if [ "$(env_get EMBED | tr -d '\r')" = on ]; then
+				say "4/4 retrieval: text vs vector vs hybrid"
+				"$0" ai retrieval || warn "retrieval failed — the summary says so"
+			else
+				warn "4/4 skipped: EMBED is off (ai setup turns it on)"
+			fi
+			docker run --rm -v "$(host_path "$ROOT/ai-engine"):/w" -w /w "${AI_BENCH_IMAGE:-python:3.12.10-slim}" \
+				python -m atp_ai.summary --results results --status "results/status-$stamp.txt" --try "results/try-$stamp.txt" \
+				--out "results/measure-$stamp.md" >/dev/null
+			say "send this file back: ai-engine/results/measure-$stamp.md"
+			;;
 		retrieval)
 			local emb; emb="${1:-$(env_get EMBED_MODEL | tr -d '\r')}"
 			[ -n "$emb" ] || die "no embedding model: run $0 ai setup, or name one"
@@ -647,7 +673,7 @@ cmd_ai() {
 				--docs datasets/retrieval-v0/docs.jsonl --base-url http://ollama:11434/v1 --model "$emb" --out results \
 				$([ "$(env_get RERANK | tr -d '\r')" = on ] && echo "--rerank-url http://tei:80")
 			;;
-		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model]" ;;
+		*) die "usage: $0 ai setup [model] | pull [model] | status | try [model] | bench [model] | retrieval [model] | rerank on|off | measure [model]" ;;
 	esac
 }
 
@@ -680,6 +706,6 @@ case "${1:-help}" in
 	ai) shift; cmd_ai "$@" ;;
 	reporter) need docker "https://docs.docker.com/get-docker/"; build_reporter ;;
 	reset) cmd_reset ;;
-	help | -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' ;;
+	help | -h | --help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//' ;;
 	*) die "unknown command '$1' — see: $0 help" ;;
 esac

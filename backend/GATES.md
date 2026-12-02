@@ -16,6 +16,10 @@ Nhắc lại QĐ-11 #2: những gì dưới đây **không được nhắc tới
 | **T4** security + tenant isolation | ✅ tenant isolation (mọi route) 16-09; security §11.6 có bằng chứng từng dòng 17-09 (govulncheck, npm audit, CORS/headers, rate limit dashboard, SSRF rule, route inventory); **restore drill ✅** (`test/restore/`: dump → DB mới → 24/24 bảng checksum bằng nhau, api trả đúng byte, worker tiếp job pending, RTO ≈ 2 s ở cỡ test); audit revoke ✅ (`authz_audit`); còn mở: pentest | 17-09-2026 | §T4 |
 | **T5** soak 24–72 h | ⏳ harness `test/soak/` chạy **2 giờ** trên laptop 18-09: 5 400 run, 545k result, 87k request, **0 lỗi**, mọi trend phẳng (worker heap, goroutine, pool, backlog, `jobs`, latency), heap api chỉ lớn theo payload của store dev; tìm ra và sửa: `jobs` không bao giờ dọn, gauge backlog quét cả bảng, grant store dev không xóa; heap api đã profile: chỉ payload của store dev lớn lên (`io.ReadAll` ← `memory.Store.serve`), không có holder khác. **24–72 h cần host riêng + S3 staging** | 17-09-2026 | §T5 |
 
+## QĐ-20 — một lệnh đo trên máy chủ, 03-12-2026
+
+`./server/atp.sh ai measure [model]`: model và GPU (`ollama list/ps`, `nvidia-smi`), tốc độ sinh (`ollama run --verbose`), agent trên 32 case tổng hợp (E03, `synthetic-v0`), truy xuất text/vector/hybrid (+rerank khi bật) nếu `EMBED=on`, rồi `atp_ai.summary` gom thành `ai-engine/results/measure-<thời điểm>.md`. Kiểm: `server/tests/ai.sh` (đủ năm bước, đúng model và tập), `python -m unittest` (trang đầy đủ, trang khi không có báo cáo). **Chưa chạy trên máy chủ thật.**
+
 ## QĐ-20 tuần 11 (một phần) — vận hành và ranh giới của AI tự host, 03-12-2026
 
 | Phần | Kiểm bằng |

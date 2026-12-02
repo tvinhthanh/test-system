@@ -110,3 +110,11 @@ PATH="$nogpu" bash "$script" ai rerank off >/dev/null 2>&1 || fail "rerank off"
 PATH="$nogpu" bash "$script" down >/dev/null 2>&1
 ! grep -q -- '--profile rerank' "$log" || fail "RERANK=off still adds the profile"
 pass "rerank on/off downloads the model, sets RERANK_URL and the profile"
+
+: >"$log"
+printf 'DOMAIN=atp.test\nAI=on\nAI_GPU=none\nLLM_MODEL=llama3.2:3b\nEMBED=on\nEMBED_MODEL=bge-m3\n' >"$env"
+PATH="$nogpu" bash "$script" ai measure >/dev/null 2>&1 || fail "measure"
+for want in 'exec -T ollama ollama list' 'ollama run --verbose llama3.2:3b' 'python -m atp_ai.bench --base-url http://ollama:11434/v1 --model llama3.2:3b --out results --experiment E03 --cases datasets/synthetic-v0/failures.jsonl' 'python -m atp_ai.retrieval' 'python -m atp_ai.summary --results results'; do
+	grep -q -- "$want" "$log" || fail "measure: missing $want: $(cat "$log")"
+done
+pass "measure runs status, try, bench E03, retrieval and the summary"
