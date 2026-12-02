@@ -27,7 +27,7 @@ Nền tảng tổng hợp và triage kết quả test E2E, reporter-first cho Pl
 | Thuật toán test identity chạy thật | [`prototype/identity/README.md`](prototype/identity/README.md) |
 | Đặt sản phẩm cạnh đối thủ, demo cho team QA | [`docs/competitive-comparison.md`](docs/competitive-comparison.md), [`docs/demo-refactor-identity.md`](docs/demo-refactor-identity.md) |
 | Vì sao tự đăng ký làm như bây giờ | [`docs/adr-001-self-serve-signup.md`](docs/adr-001-self-serve-signup.md) |
-| AI investigation hôm nay, và AI Engine sắp làm | [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md), [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md) |
+| AI investigation hôm nay, và AI Engine sắp làm | [`docs/ai-failure-investigation.md`](docs/ai-failure-investigation.md), [`docs/adr-002-ai-engine.md`](docs/adr-002-ai-engine.md), báo cáo và số đo: [`docs/ai-engine-report.md`](docs/ai-engine-report.md) |
 
 ## Chạy thử
 
