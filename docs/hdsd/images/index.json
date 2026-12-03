@@ -1,0 +1,308 @@
+[
+  {
+    "file": "01-forgot-password.png",
+    "screen": "Forgot password",
+    "role": "anonymous",
+    "path": "/forgot"
+  },
+  {
+    "file": "02-forgot-password-sent.png",
+    "screen": "Forgot password: link sent",
+    "role": "anonymous",
+    "path": "/forgot"
+  },
+  {
+    "file": "03-reset-password.png",
+    "screen": "Set a new password (mailed link)",
+    "role": "anonymous",
+    "path": "/reset"
+  },
+  {
+    "file": "04-sign-up.png",
+    "screen": "Sign up",
+    "role": "anonymous",
+    "path": "/signup"
+  },
+  {
+    "file": "05-sign-in.png",
+    "screen": "Sign in",
+    "role": "anonymous",
+    "path": "/sign-in"
+  },
+  {
+    "file": "06-home.png",
+    "screen": "Home after sign-in",
+    "role": "maintainer",
+    "path": "/"
+  },
+  {
+    "file": "07-overview.png",
+    "screen": "Project overview",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/overview"
+  },
+  {
+    "file": "08-guide.png",
+    "screen": "Getting started guide",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/guide"
+  },
+  {
+    "file": "09-runs.png",
+    "screen": "Test runs",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/runs"
+  },
+  {
+    "file": "10-run-detail.png",
+    "screen": "One run",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/runs/09c9295d-45c8-4ec6-ae6e-d5a45d81c9e7"
+  },
+  {
+    "file": "11-result-detail.png",
+    "screen": "One result: attempts, error, artifacts, investigation, triage",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/runs/09c9295d-45c8-4ec6-ae6e-d5a45d81c9e7/results/a2f849dd-27f0-4bc7-821e-6acc2cb4e1a2"
+  },
+  {
+    "file": "12-tests.png",
+    "screen": "Tests",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/tests"
+  },
+  {
+    "file": "13-test-history.png",
+    "screen": "A test's history",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/tests/a763af5c-bd87-4dd2-bdee-a07ee33ffc81/history"
+  },
+  {
+    "file": "14-flaky.png",
+    "screen": "Flaky tests",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/flaky"
+  },
+  {
+    "file": "15-review.png",
+    "screen": "Review queue",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/review"
+  },
+  {
+    "file": "16-requirements.png",
+    "screen": "Requirements",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/requirements"
+  },
+  {
+    "file": "17-cases.png",
+    "screen": "Test cases",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/cases"
+  },
+  {
+    "file": "18-case-detail.png",
+    "screen": "One test case",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/cases/09962bb1-dcdc-475e-9865-70dc64e286de"
+  },
+  {
+    "file": "19-plans.png",
+    "screen": "Test plans",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/plans"
+  },
+  {
+    "file": "20-plan-detail.png",
+    "screen": "One test plan",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/plans/4e9664b7-31ac-4ca4-a433-b13dcca3bef8"
+  },
+  {
+    "file": "21-plan-run.png",
+    "screen": "Running a plan (executions)",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/plans/4e9664b7-31ac-4ca4-a433-b13dcca3bef8/run"
+  },
+  {
+    "file": "22-start.png",
+    "screen": "Start testing",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/start"
+  },
+  {
+    "file": "23-specialized-results.png",
+    "screen": "Specialized results",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/specialized-results"
+  },
+  {
+    "file": "24-releases.png",
+    "screen": "Releases",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/releases"
+  },
+  {
+    "file": "25-release-detail.png",
+    "screen": "One release and its gate",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/releases/894b8625-484c-4f27-93bc-993a9b772236"
+  },
+  {
+    "file": "26-url-checks.png",
+    "screen": "URL checks",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/url-checks"
+  },
+  {
+    "file": "27-url-check-detail.png",
+    "screen": "One URL check",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/url-checks/e2d12934-2bd4-4336-8703-9e03107ece7b"
+  },
+  {
+    "file": "28-auto-test.png",
+    "screen": "Auto test: cases",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/auto"
+  },
+  {
+    "file": "29-auto-test-runs.png",
+    "screen": "Auto test: runs",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/auto"
+  },
+  {
+    "file": "30-auto-run-detail.png",
+    "screen": "One auto-test run",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/auto/runs/6ca8cb95-5751-4a0a-af11-7aff9897d89e"
+  },
+  {
+    "file": "31-auto-test-scan.png",
+    "screen": "Auto test: site scan",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/auto"
+  },
+  {
+    "file": "32-auto-scan-detail.png",
+    "screen": "One site scan",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/auto/scans/c49bb847-2faf-43f0-a7e7-cbec3fce7fb4"
+  },
+  {
+    "file": "33-load-runs.png",
+    "screen": "Load tests",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/load-runs"
+  },
+  {
+    "file": "34-load-run-detail.png",
+    "screen": "One load test",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/load-runs/289eb3f4-9000-4159-aa3a-62e664743e35"
+  },
+  {
+    "file": "35-script-runs.png",
+    "screen": "Script runs",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/script-runs"
+  },
+  {
+    "file": "36-script-run-detail.png",
+    "screen": "One script run",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/script-runs/02f2efcc-0682-4b13-9ead-a0ea358ddab4"
+  },
+  {
+    "file": "37-roi.png",
+    "screen": "ROI",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/roi"
+  },
+  {
+    "file": "38-tokens.png",
+    "screen": "CI tokens",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/tokens"
+  },
+  {
+    "file": "39-members.png",
+    "screen": "Project members",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/members"
+  },
+  {
+    "file": "40-account-security.png",
+    "screen": "Account security (password, MFA)",
+    "role": "maintainer",
+    "path": "/account/security"
+  },
+  {
+    "file": "41-phone-overview.png",
+    "screen": "Project overview on a phone",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/overview"
+  },
+  {
+    "file": "42-phone-runs.png",
+    "screen": "Test runs on a phone",
+    "role": "maintainer",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/runs"
+  },
+  {
+    "file": "43-team.png",
+    "screen": "Team: organizations and workspaces",
+    "role": "ws-admin",
+    "path": "/team"
+  },
+  {
+    "file": "44-workspace.png",
+    "screen": "One workspace: projects and members",
+    "role": "ws-admin",
+    "path": "/team/workspaces/86f6ed9f-86fd-44d8-9f4d-768342c39db3"
+  },
+  {
+    "file": "45-members-invited.png",
+    "screen": "Project members with an open invitation",
+    "role": "ws-admin",
+    "path": "/p/adcaa607-f440-4722-bd5c-e72f1eb067c0/members"
+  },
+  {
+    "file": "46-accept-invitation.png",
+    "screen": "Accept an invitation (mailed link)",
+    "role": "anonymous",
+    "path": "/invite"
+  },
+  {
+    "file": "47-sign-in-code.png",
+    "screen": "Sign-in code (MFA)",
+    "role": "org-owner",
+    "path": "/sign-in"
+  },
+  {
+    "file": "48-owner-team.png",
+    "screen": "Team (organization owner)",
+    "role": "org-owner",
+    "path": "/team"
+  },
+  {
+    "file": "49-organization.png",
+    "screen": "One organization: members, access requests",
+    "role": "org-owner",
+    "path": "/team/organizations/3afc1c61-f56b-4139-a1fe-d9e8e8ba8d45"
+  },
+  {
+    "file": "50-organization-ai.png",
+    "screen": "Organization AI settings",
+    "role": "org-owner",
+    "path": "/team/organizations/3afc1c61-f56b-4139-a1fe-d9e8e8ba8d45/ai"
+  },
+  {
+    "file": "51-organization-usage.png",
+    "screen": "Organization usage",
+    "role": "org-owner",
+    "path": "/team/organizations/3afc1c61-f56b-4139-a1fe-d9e8e8ba8d45/usage"
+  }
+]
