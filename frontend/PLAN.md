@@ -263,19 +263,19 @@ Implementation is pushed through `e53ad66`. The GĐ2/GĐ3/GĐ4 code slices below
 implemented and locally verified; the current work is closing CI and deployment
 gates, not rebuilding those features. Team acceptance remains separate.
 
-| Workstream                                        | Status                                    | Evidence / Remaining Work                                                                                                                                                                                             |
-| ------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reporter retry identity and response-body timeout | verified locally; CI reporter passed      | Regression tests and reporter job on 96607e6                                                                                                                                                                          |
-| Frontend dependencies / clean install             | verified in CI                            | npm ci, unit tests, build/bundle gate and audit passed on 96607e6                                                                                                                                                     |
-| GĐ2 daily tester workflow                         | implemented; technically verified locally | Snapshot, step results, bug URL/retest/history, fixed plan scope, assignment/status, context/audit, bulk and CSV; real UI scripts passed                                                                              |
-| Backend integration                               | verified in CI                            | gofmt, go vet and full go test with real Postgres/S3 passed on 96607e6                                                                                                                                                |
-| Backend security gate                             | verified in CI                            | govulncheck failed on 96607e6 (9 stdlib advisories and 1 x/text advisory); 7347b0e moved to go1.26.9 + x/text 0.41 and scanner v1.9.0; backend job green on run #42                                                   |
-| New complete-stack E2E                            | verified in CI                            | Run #42 / 38384680965 on 76f6df0 passed live-check, complete manual workflow and bulk/export through Caddy and the real API; memory-store CI is not durable deployment acceptance                                     |
-| GĐ1 Windows deployment                            | in_progress                               | Docker stack too heavy for this laptop (Docker Desktop stopped 14-10); deployment test moves to another machine via `server/atp.sh`. Vercel projects cannot host the backend (needs Postgres, worker, object storage) |
-| GĐ2 team acceptance                               | planned                                   | Tester team must complete requirement -> case -> plan -> execution -> bug -> retest -> release and record feedback                                                                                                    |
-| GĐ3 taxonomy                                      | implemented; locally verified             | Migration 0033, case create/edit/bulk, filters, plan search, CSV and immutable snapshots; CI 38707032612 failed on expired ingest fixture, E2E skipped                                                                |
-| GĐ4 specialized results                           | implemented; locally verified, CI pending | Migration 0034, ATP report v1 for six groups, append-only records, assessment/retest/import/download UI; Postgres/API/arch, frontend tests/build, OpenAPI and Chrome checks passed locally                            |
-| GĐ5 pilot / GĐ6 VPS                               | planned                                   | Real pilot cycles, server load/24-72h soak, then staging/migration/rollback on VPS                                                                                                                                    |
+| Workstream                                        | Status                                            | Evidence / Remaining Work                                                                                                                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reporter retry identity and response-body timeout | verified locally; CI reporter passed              | Regression tests and reporter job on 96607e6                                                                                                                                                                          |
+| Frontend dependencies / clean install             | verified in CI                                    | npm ci, unit tests, build/bundle gate and audit passed on 96607e6                                                                                                                                                     |
+| GĐ2 daily tester workflow                         | implemented; technically verified locally         | Snapshot, step results, bug URL/retest/history, fixed plan scope, assignment/status, context/audit, bulk and CSV; real UI scripts passed                                                                              |
+| Backend integration                               | verified in CI                                    | gofmt, go vet and full go test with real Postgres/S3 passed on 96607e6                                                                                                                                                |
+| Backend security gate                             | verified in CI                                    | govulncheck failed on 96607e6 (9 stdlib advisories and 1 x/text advisory); 7347b0e moved to go1.26.9 + x/text 0.41 and scanner v1.9.0; backend job green on run #42                                                   |
+| New complete-stack E2E                            | verified in CI                                    | Run #42 / 38384680965 on 76f6df0 passed live-check, complete manual workflow and bulk/export through Caddy and the real API; memory-store CI is not durable deployment acceptance                                     |
+| GĐ1 Windows deployment                            | in_progress                                       | Docker stack too heavy for this laptop (Docker Desktop stopped 14-10); deployment test moves to another machine via `server/atp.sh`. Vercel projects cannot host the backend (needs Postgres, worker, object storage) |
+| GĐ2 team acceptance                               | planned                                           | Tester team must complete requirement -> case -> plan -> execution -> bug -> retest -> release and record feedback                                                                                                    |
+| GĐ3 taxonomy                                      | implemented; locally verified                     | Migration 0033, case create/edit/bulk, filters, plan search, CSV and immutable snapshots; CI 38707032612 failed on expired ingest fixture, E2E skipped                                                                |
+| GĐ4 specialized results                           | implemented; verified locally and in CI (f8818ec) | Migration 0034, ATP report v1 for six groups, append-only records, assessment/retest/import/download UI; Postgres/API/arch, frontend tests/build, OpenAPI and Chrome checks passed locally                            |
+| GĐ5 pilot / GĐ6 VPS                               | planned                                           | Real pilot cycles, server load/24-72h soak, then staging/migration/rollback on VPS                                                                                                                                    |
 
 Latest verified CI: [run #42 / 38384680965](https://github.com/tvinhthanh/test-system/actions/runs/38384680965)
 on `76f6df0`: frontend, backend, reporter and E2E all passed. Backend includes
@@ -296,13 +296,13 @@ relative timestamps keep replay payloads stable. Ingest tests passed after the
 fix; production flaky-window behavior is unchanged.
 Owner selected both PLAN/SPEC and GitHub Issues for work tracking.
 
-| Issue                                                    | Work                                         | Status / Dependency                                    |
-| -------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------ |
-| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | in_progress; local verification passed, new CI pending |
-| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | needs host; after #3                                   |
-| [#5](https://github.com/tvinhthanh/test-system/issues/5) | Tester workflow acceptance                   | needs team and #4                                      |
-| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | needs #4 and real pilot workload/team                  |
-| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | after #5 and #6                                        |
+| Issue                                                    | Work                                         | Status / Dependency                                  |
+| -------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------- |
+| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | done; CI 46982931476 green incl. E2E, ready to close |
+| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | needs host; after #3                                 |
+| [#5](https://github.com/tvinhthanh/test-system/issues/5) | Tester workflow acceptance                   | needs team and #4                                    |
+| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | needs #4 and real pilot workload/team                |
+| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | after #5 and #6                                      |
 
 All issues are open with needs-triage. Passing local checks does not close a
 host/team/CI gate; update issue evidence and this plan together.
@@ -313,9 +313,10 @@ memory artifacts and APP_ENV=dev. No deployment acceptance is claimed.
 
 #### Next Actions
 
-1. Commit/push the live-check selector/lazy-image wait fix; verify a new full
-   CI run. E2E includes live-specialized-results.mjs. Keep group
-   outcomes separate from automation Run/Attempt and release gates.
+1. Done 2026-12-03: [CI 46982931476](https://github.com/tvinhthanh/test-system/actions/runs/46982931476) on f8818ec passed every job;
+   E2E ran live-check, live-manual-history, live-case-bulk and
+   live-specialized-results (synthetic fixtures, not real benchmarks/scans).
+   Keep group outcomes separate from automation Run/Attempt and release gates.
 2. Add operational code/tests that can be run independently of the chosen host;
    record real deployment/pilot acceptance only when actually performed.
 
@@ -348,7 +349,7 @@ No percentage or completion date is assigned to external acceptance gates.
 | Restore drill                 | PASS with RESTORE_TEST=1 on real PostgreSQL after migration 0034; not host/pilot acceptance                                                                                                                             |
 | Broad backend regression      | go test ./... and go vet ./... passed locally with PostgreSQL; opt-in S3/load/long soak are not host acceptance                                                                                                         |
 | Security / existing workflows | npm audit 0; govulncheck 0 called vulnerabilities (18 uncalled module advisories); real Chrome manual-history and bulk/export scripts passed again                                                                      |
-| CI / deployment               | GĐ4 CI pending; migration 0034 applied to loopback demo and API rebuilt. Memory artifacts remain demo-only                                                                                                              |
+| CI / deployment               | GĐ4 CI green on f8818ec; migration 0034 applied to loopback demo and API rebuilt. Memory artifacts remain demo-only                                                                                                     |
 
 Scope is manual entry plus a provider-neutral ATP structured JSON report v1.
 It does not parse arbitrary k6/JMeter/Locust/SARIF/axe files, execute tests,
