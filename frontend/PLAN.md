@@ -677,6 +677,18 @@ files and updating this plan.
 
 ## Change Log
 
+### 2026-11-24 (user-guide screenshots)
+
+- `scripts/guide-screenshots.mjs`: signs in as a maintainer, a workspace
+  admin and an MFA org owner (TOTP from the env), walks every screen and
+  writes full-height PNGs plus `index.json` to `docs/hdsd/images/`; detail
+  screens are reached through the list page's first link. With
+  `ATP_MAILPIT` it also opens a mailed reset link and an invitation link
+  (nothing completed; the invitation is revoked). Fails on a console error,
+  an error screen or an unexpected non-2xx `/v1` call. Not a CI gate.
+- Seen while shooting: on a 390 px phone the runs table scrolls sideways
+  (the Results column starts off-screen).
+
 ### 2026-09-29 (delete / restore a run)
 
 - Run page: "Delete run" for `data.delete` (second click confirms), back to
@@ -1133,6 +1145,12 @@ content URL>` on our origin; its service worker fetches the zip with the
 ## Latest Verification
 
 All commands below ran from `frontend/`; dates per row.
+
+2026-11-24, self-hosted demo (Docker, Caddy :8443, real api/worker, Chrome):
+`live-check`, `live-manual-history`, `live-case-bulk` and
+`live-specialized-results` PASS as `maintainer`; `guide-screenshots.mjs`
+51 screens, 0 problems (sandbox on: a Playwright script run and a 2-VU load
+test on the demo's own host, ownership proved by file).
 
 | Check                                                                                                                                                                                                 | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
