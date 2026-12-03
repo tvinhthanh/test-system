@@ -162,3 +162,27 @@ it("sends ownership checks and load runs through the repository", async () => {
     },
   ]);
 });
+
+it("accepts the numbers a type=number v-model hands back", () => {
+  const result = buildLoadInput({
+    environmentId: "env-1",
+    paths: "/healthz",
+    vus: 2,
+    seconds: 15,
+    rampSeconds: 0,
+    maxP95Ms: 2500,
+    maxErrorRate: 1,
+  });
+  expect(result).toEqual({
+    input: {
+      environmentId: "env-1",
+      paths: ["/healthz"],
+      vus: 2,
+      seconds: 15,
+      rampSeconds: 0,
+      maxP95Ms: 2500,
+      maxErrorRate: 1,
+    },
+    error: "",
+  });
+});

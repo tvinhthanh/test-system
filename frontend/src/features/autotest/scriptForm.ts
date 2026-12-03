@@ -6,12 +6,13 @@ export interface ScriptFields {
   entry: string;
   project: string;
   grep: string;
-  vus: string;
-  seconds: string;
-  timeoutSeconds: string;
+  // <input type="number" v-model> hands back a number once the user types.
+  vus: string | number;
+  seconds: string | number;
+  timeoutSeconds: string | number;
 }
-const integer = (value: string) =>
-  /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+const integer = (raw: string | number) =>
+  /^\d+$/.test(String(raw ?? "").trim()) ? Number(String(raw).trim()) : NaN;
 export function buildScriptMultipart(fields: ScriptFields): {
   data: FormData | null;
   error: string;
@@ -36,7 +37,7 @@ export function buildScriptMultipart(fields: ScriptFields): {
       data: null,
       error: "Entry, project, or grep is longer than the server accepts.",
     };
-  const timeout = fields.timeoutSeconds.trim()
+  const timeout = String(fields.timeoutSeconds ?? "").trim()
     ? integer(fields.timeoutSeconds)
     : undefined;
   if (
