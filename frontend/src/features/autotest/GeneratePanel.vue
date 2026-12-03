@@ -212,7 +212,7 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
         alone — check each element before you keep them.
       </p>
       <p v-if="!forms.length" class="text-muted-foreground text-sm">
-        The model wrote no case that can run. Describe the page differently and try again.
+        The model wrote no case that can run and checks its outcome. Describe the page and what should be seen differently, and try again.
       </p>
       <ul class="space-y-2">
         <li v-for="(f, i) in forms" :key="i" class="draft-case rounded-md border p-3">

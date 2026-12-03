@@ -255,7 +255,9 @@ func usable(steps []Step, allowed []string, inputs map[string]string, account bo
 	return out
 }
 
-// parseDrafts keeps at most n drafts with at least one usable step.
+// parseDrafts keeps at most n drafts with at least one usable step and at
+// least one check: a case that checks nothing passes whatever the site does,
+// so it is not a test (the prompt asks every case to end with an expect_*).
 func parseDrafts(raw json.RawMessage, n int, inputs map[string]string, account bool) ([]Draft, error) {
 	var out struct {
 		Cases []Draft `json:"cases"`
@@ -282,12 +284,18 @@ func parseDrafts(raw json.RawMessage, n int, inputs map[string]string, account b
 		// A case keeps the steps that can run; one whose sign-in steps were
 		// dropped (the account signs in before step 1) still makes sense.
 		d.Steps = usable(d.Steps, Actions, inputs, account)
-		if len(d.Steps) == 0 {
+		if len(d.Steps) == 0 || !slices.ContainsFunc(d.Steps, isCheck) {
 			continue
 		}
 		drafts = append(drafts, d)
 	}
 	return drafts, nil
+}
+
+// isCheck: the step proves an outcome (expect_* or a check_* page check), as
+// opposed to acting on the page. "check" alone ticks a checkbox.
+func isCheck(s Step) bool {
+	return strings.HasPrefix(s.Do, "expect_") || strings.HasPrefix(s.Do, "check_")
 }
 
 type healAnswer struct {
