@@ -1,13 +1,17 @@
 import type { LoadRunInput } from "./autotestRepository";
 
+type NumberField = string | number;
+const text = (value: NumberField) => String(value ?? "").trim();
+
 export function buildLoadInput(fields: {
   environmentId: string;
   paths: string;
-  vus: string;
-  seconds: string;
-  rampSeconds: string;
-  maxP95Ms: string;
-  maxErrorRate: string;
+  // <input type="number" v-model> hands back a number once the user types.
+  vus: NumberField;
+  seconds: NumberField;
+  rampSeconds: NumberField;
+  maxP95Ms: NumberField;
+  maxErrorRate: NumberField;
 }): { input: LoadRunInput; error: "" } | { input: null; error: string } {
   if (!fields.environmentId)
     return { input: null, error: "Choose an environment with a site address." };
@@ -29,16 +33,14 @@ export function buildLoadInput(fields: {
     };
   if (paths.some((path) => path.length > 2000))
     return { input: null, error: "A path is longer than 2,000 characters." };
-  const integer = (raw: string) =>
-    /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+  const integer = (raw: NumberField) =>
+    /^\d+$/.test(text(raw)) ? Number(text(raw)) : NaN;
   const vus = integer(fields.vus);
   const seconds = integer(fields.seconds);
   const rampSeconds = integer(fields.rampSeconds);
-  const maxP95Ms = fields.maxP95Ms.trim()
-    ? integer(fields.maxP95Ms)
-    : undefined;
-  const maxErrorRate = fields.maxErrorRate.trim()
-    ? Number(fields.maxErrorRate)
+  const maxP95Ms = text(fields.maxP95Ms) ? integer(fields.maxP95Ms) : undefined;
+  const maxErrorRate = text(fields.maxErrorRate)
+    ? Number(text(fields.maxErrorRate))
     : undefined;
   if (!Number.isSafeInteger(vus) || vus < 1 || vus > 200)
     return {
