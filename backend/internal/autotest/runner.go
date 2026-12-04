@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -484,6 +485,13 @@ func (s *service) execute(ctx context.Context, run Run, rc RunCase) (caseOutcome
 		return caseOutcome{}, err
 	}
 	spec := rc.Spec
+	// A case that checks nothing passes whatever the site shows (seen in the
+	// pilot: "start → /inbox" passed on a "Page not found" page). Cases saved
+	// before drafts had to carry a check still exist, so the run says so
+	// instead of counting it as passed.
+	if !slices.ContainsFunc(spec.Steps, isCheck) {
+		return caseOutcome{status: CaseError, err: "This case checks nothing, so it cannot pass: add an expect_* or check_* step that says what the page should show."}, nil
+	}
 	vars := withBuiltins(spec.Inputs, nil)
 	on, err := ParseVariant(rc.Variant)
 	if err != nil {
