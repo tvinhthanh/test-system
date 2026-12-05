@@ -56,8 +56,9 @@ the table when actually performed. Do not store passwords/tokens in evidence.
 | Restart persistence | Record IDs and evidence bytes, restart API/worker, then reopen the same history and download identical evidence | Pass 2026-12-03: unplanned engine crash, api/worker restart, full stack + S3 restart |
 | Database backup | `backup`, list dumps with `backups`, and `backup-copy <off-host-destination>`; verify the destination is actually outside this host | Partial: `backup`/`backups`/`backup-copy` pass to a local folder; off-host copy (USB) pending |
 | Artifact backup | Separate durable backup/versioning/retention for the object store, including config/key recovery | Partial: S3 volume tarball + credentials file taken with the store stopped; off-host copy pending, no versioning/retention |
-| Restore drill | Restore DB and artifacts in an isolated environment; verify history, access, evidence bytes and worker recovery | Pass 2026-12-03, RTO about 1.5 min scripted (api only; worker not started on the restored copy) |
+| Restore drill | Restore DB and artifacts in an isolated environment; verify history, access, evidence bytes and worker recovery | Pass 2026-12-03 (api only) and 2026-12-06 with api + worker: 101 s backup start to api answering, counts and 126/126 artifact bytes equal ([drills](../docs/pilot-drills-2026-12-06.md)) |
 | Team acceptance | Testers complete their own project cycle and record gaps/critical issues | Pending |
+| Migration rollback | Update with a pre-update backup, then roll back to the previous commit and that backup | Pass 2026-12-06 in an isolated network: 57 s trigger to verified, counts equal; `update` now refuses to migrate without a backup ([drills](../docs/pilot-drills-2026-12-06.md)) |
 
 `backup-copy` copies database dumps only. It does not copy the object-store
 bucket, guarantee an off-host destination or perform a restore. Keep deployment

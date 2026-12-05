@@ -298,13 +298,13 @@ Owner selected both PLAN/SPEC and GitHub Issues for work tracking.
 
 | Issue                                                    | Work                                         | Status / Dependency                                                                                        |
 | -------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | done; CI 46982931476 green incl. E2E, ready to close                                                       |
-| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | laptop pilot 2026-12-03: doctor/restart/restore pass; second device, off-host copy, owner sign-off pending |
+| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | closed 2026-12-06; CI 46982931476 green incl. E2E                                                          |
+| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | laptop pilot: doctor/restart/restore pass (12-03, 12-06); second device, off-host copy, owner pending      |
 | [#5](https://github.com/tvinhthanh/test-system/issues/5) | Tester workflow acceptance                   | needs team and #4                                                                                          |
-| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | needs #4 and real pilot workload/team                                                                      |
-| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | after #5 and #6                                                                                            |
+| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | tunnel security checks 12-06 (dashboard HTML lacks CSP/XFO); load/soak/pentest need a licensed host        |
+| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | local migration/rollback drill 12-06 (57 s); VPS, monitoring, off-host backup pending; after #5 and #6     |
 
-All issues are open with needs-triage. Passing local checks does not close a
+#3 is closed; #4–#7 stay open (drills: docs/pilot-drills-2026-12-06.md). Passing local checks does not close a
 host/team/CI gate; update issue evidence and this plan together.
 The deployment tooling already includes `server/atp.sh doctor [--pilot]`, read-only deployment
 preflight with fake-Docker regression tests and `server/README.md` acceptance
