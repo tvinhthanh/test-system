@@ -19,6 +19,7 @@ này chỉ **gọi** Ollama hoặc api như một khách.
 | `atp_ai/bench.py` | CLI: chạy mọi case, in từng dòng, ghi báo cáo JSON vào `results/` |
 | `atp_ai/score.py` | Chấm một file dự đoán làm ở nơi khác — E01: luật, do `backend/cmd/evalrules` chạy trên cùng case |
 | `atp_ai/compare.py` | Bảng Markdown đặt các báo cáo cạnh nhau (dán vào `backend/GATES.md`) |
+| `atp_ai/summary.py` | Một trang Markdown từ lần đo trên máy chủ (`./server/atp.sh ai measure`): máy, tốc độ, E03, truy xuất |
 | `atp_ai/casegen.py` | Hàm viết case đúng hình evidence của server |
 | `datasets/smoke/` | 8 failure **tổng hợp** viết tay. Chỉ để biết model chạy được agent hay không |
 | `atp_ai/retrieval.py` | Đo truy xuất: exact (như production), text (BM25), vector, hybrid (RRF), hybrid+rerank (TEI) — Recall@5, MRR, P@1 |

@@ -180,7 +180,7 @@ E04 hoặc E05 chỉ được bật mặc định khi, trên tập vàng `confir
 | 9 | 25-01 | Hiệu chỉnh confidence (ECE), `known_issues` | Reliability diagram trong báo cáo |
 | 10 | 01-02 | Benchmark inference: 2–3 model local × quantization trên máy thật | Bảng latency/VRAM/chất lượng |
 | 11 | 08-02 | Bảo mật (redaction test, mạng `ainet`, test kiến trúc), GPU trong compose, tài liệu vận hành `atp.sh ai` | Gate cho `EMBED=on` và profile `ai` trong `GATES.md` |
-| 12 | 15-02 | Báo cáo kỹ thuật + demo | `docs/ai-engine-report.md` với đủ E01–E05 |
+| 12 | 15-02 | Báo cáo kỹ thuật + demo | `docs/ai-engine-report.md` với đủ E01–E05 (bản nháp có từ 03-12; ô "chờ máy chủ" điền từ `ai measure`) |
 
 **Để sau, có điều kiện:** index mã nguồn (`code_context`) — cần quyết định kết nối repository và quyền riêng tư; phân tích ảnh khi fail — cần quyết định riêng về gửi ảnh cho model (§1.4.1 đã cấm ở MVP); fine-tune — chỉ khi có ≥ vài nghìn nhãn `confirmed`, không trước.
 
