@@ -12,6 +12,7 @@ const triageTypes = new Set([
   "ASSIGNED",
   "RESOLVED",
 ]);
+const POLL_MS = 3000;
 export function useResultDetail() {
   const route = useRoute();
   const { reports } = useServices();
@@ -25,15 +26,45 @@ export function useResultDetail() {
     investigationError = ref<unknown>(null);
   const seen = ref(false);
   let disposed = false;
+  // The worker runs an investigation after the request returns, so while the
+  // latest one is still pending the list is re-read until it settles.
+  const pending = new Set(["queued", "collecting", "investigating"]);
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let pollAbort: AbortController | undefined;
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    pollTimer = undefined;
+    pollAbort?.abort();
+    pollAbort = undefined;
+  }
+  function schedulePoll() {
+    stopPolling();
+    if (disposed || !pending.has(investigations.value[0]?.status ?? "")) return;
+    const [p, r] = [project.value, resultId.value];
+    pollTimer = setTimeout(async () => {
+      pollAbort = new AbortController();
+      try {
+        const items = await reports.investigations(p, r, pollAbort.signal);
+        if (disposed || p !== project.value || r !== resultId.value) return;
+        investigations.value = items;
+      } catch {
+        // A failed poll is retried on the next tick; the page keeps its data.
+        if (disposed) return;
+      }
+      schedulePoll();
+    }, POLL_MS);
+  }
   function refresh() {
-    return resource.load(async (signal) => {
-      const [detail, items] = await Promise.all([
-        reports.result(project.value, resultId.value, signal),
-        reports.investigations(project.value, resultId.value, signal),
-      ]);
-      investigations.value = items;
-      return detail;
-    });
+    return resource
+      .load(async (signal) => {
+        const [detail, items] = await Promise.all([
+          reports.result(project.value, resultId.value, signal),
+          reports.investigations(project.value, resultId.value, signal),
+        ]);
+        investigations.value = items;
+        return detail;
+      })
+      .finally(schedulePoll);
   }
   async function investigate() {
     if (investigationBusy.value || disposed) return;
@@ -131,6 +162,7 @@ export function useResultDetail() {
   );
   onScopeDispose(() => {
     disposed = true;
+    stopPolling();
   });
   // Same-origin URL for an artifact's bytes — the repository owns the path.
   const artifactUrl = (artifactId: string) =>

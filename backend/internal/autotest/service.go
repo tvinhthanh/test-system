@@ -528,23 +528,25 @@ func (s *service) ApplyHeal(ctx context.Context, projectID, runID, caseID, varia
 
 const draftColumns = `id, project_id, environment_id, target, account, inputs, context, count, test_type, status,
 	coalesce(drafts, '[]'::jsonb), page_read, provider, model, key_source, input_tokens, output_tokens, coalesce(error, ''),
-	requested_by, created_at, finished_at`
+	requested_by, created_at, finished_at, rejected, try_drafts`
 
 func scanDraft(row interface{ Scan(dest ...any) error }) (DraftRequest, error) {
 	var d DraftRequest
-	var inputs, drafts []byte
+	var inputs, drafts, rejected []byte
 	var finished *time.Time
 	err := row.Scan(&d.ID, &d.ProjectID, &d.EnvironmentID, &d.Target, &d.Account, &inputs, &d.Context, &d.Count, &d.TestType, &d.Status,
-		&drafts, &d.PageRead, &d.Provider, &d.Model, &d.KeySource, &d.InputTokens, &d.OutputTokens, &d.Error, &d.RequestedBy, &d.CreatedAt, &finished)
+		&drafts, &d.PageRead, &d.Provider, &d.Model, &d.KeySource, &d.InputTokens, &d.OutputTokens, &d.Error, &d.RequestedBy, &d.CreatedAt, &finished,
+		&rejected, &d.Try)
 	if errors.Is(err, pg.ErrNoRows) {
 		return DraftRequest{}, ErrNotFound
 	}
 	if err != nil {
 		return DraftRequest{}, err
 	}
-	d.Inputs, d.Drafts = map[string]string{}, []Draft{}
+	d.Inputs, d.Drafts, d.Rejected = map[string]string{}, []Draft{}, []Rejection{}
 	_ = json.Unmarshal(inputs, &d.Inputs)
 	_ = json.Unmarshal(drafts, &d.Drafts)
+	_ = json.Unmarshal(rejected, &d.Rejected)
 	d.CreatedAt = d.CreatedAt.UTC()
 	if finished != nil {
 		d.FinishedAt = finished.UTC()
@@ -615,9 +617,9 @@ func (s *service) RequestDraft(ctx context.Context, in NewDraft) (DraftRequest, 
 			return ErrBusy
 		}
 		var err error
-		out, err = scanDraft(q.QueryRow(ctx, `INSERT INTO auto_drafts (project_id, org_id, environment_id, target, account, inputs, context, count, test_type, requested_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+draftColumns,
-			in.ProjectID, in.OrgID, in.EnvironmentID, sp.Target, sp.Account, inputs, in.Context, in.Count, in.TestType, actor))
+		out, err = scanDraft(q.QueryRow(ctx, `INSERT INTO auto_drafts (project_id, org_id, environment_id, target, account, inputs, context, count, test_type, requested_by, try_drafts)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+draftColumns,
+			in.ProjectID, in.OrgID, in.EnvironmentID, sp.Target, sp.Account, inputs, in.Context, in.Count, in.TestType, actor, in.Try))
 		if err != nil {
 			return err
 		}

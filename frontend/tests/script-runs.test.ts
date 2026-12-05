@@ -90,3 +90,17 @@ it("uses stable script error codes and server detail for bad archives", () => {
     ).message,
   ).toBe("archive contains a symlink");
 });
+
+it("accepts the numbers a type=number v-model hands back", () => {
+  const k6 = buildScriptMultipart({
+    ...base,
+    kind: "k6",
+    entry: "load.js",
+    vus: 20,
+    seconds: 60,
+    timeoutSeconds: 300,
+  });
+  expect(k6.error).toBe("");
+  expect(k6.data?.get("vus")).toBe("20");
+  expect(k6.data?.get("timeoutSeconds")).toBe("300");
+});

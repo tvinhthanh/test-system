@@ -1716,8 +1716,14 @@ paths:
         worker opens `target` on the environment in the checker — signed in
         first when `account` is set (finding the account's sign-in steps on
         first use) — reads the page's accessibility tree and asks the
-        organization's model for cases made of steps; steps that cannot run
-        are dropped. Drafts are not cases: keep them with `createAutoCase`.
+        organization's model for cases made of steps. A case is offered whole
+        or not at all: one with a step that cannot run, an element that is not
+        on the page read, or no check is rejected, the model is told why once
+        and may write it again, and what stays rejected is listed in
+        `rejected`. With `try`, each draft is then run once on the
+        environment (its steps are carried out, form sends included) and its
+        `trial` says how it went. Drafts are not cases: keep them with
+        `createAutoCase`.
         At most 2 waiting and 30 per day per project.
       security: [{ sessionCookie: [], csrf: [] }]
       parameters: [{ $ref: "#/components/parameters/ProjectId" }]
@@ -1736,6 +1742,7 @@ paths:
                 context: { type: string, maxLength: 4000, description: "What to cover, in the tester's words (the drafts follow its language)." }
                 count: { type: integer, minimum: 1, maximum: 15, default: 5 }
                 testType: { $ref: "#/components/schemas/TestType" }
+                try: { type: boolean, default: false, description: "Run each draft once on the environment before showing it." }
       responses:
         "202":
           description: Queued.
@@ -5470,7 +5477,7 @@ components:
             finishedAt: { type: string, format: date-time }
     AutoDraft:
       type: object
-      required: [id, environmentId, target, account, inputs, context, count, testType, status, drafts, pageRead, provider, model, keySource, error, requestedBy, createdAt, finishedAt]
+      required: [id, environmentId, target, account, inputs, context, count, testType, status, drafts, rejected, try, pageRead, provider, model, keySource, error, requestedBy, createdAt, finishedAt]
       properties:
         id: { type: string, format: uuid }
         environmentId: { type: string, format: uuid }
@@ -5492,6 +5499,25 @@ components:
               priority: { type: string, enum: [p0, p1, p2, p3] }
               why: { type: string }
               steps: { type: array, items: { $ref: "#/components/schemas/AutoStep" } }
+              trial:
+                type: object
+                description: How the draft's one run on the environment went; absent when it was not tried.
+                required: [status, step, error]
+                properties:
+                  status: { type: string, enum: [passed, failed, error] }
+                  step: { type: integer, description: "The 1-based step that did not pass; 0 when none, or when the case could not start." }
+                  error: { type: string }
+                  note: { type: string, description: "What the try changed in the draft, when its text check was taken from the page the steps left and the second try passed. Model output — show as text." }
+        rejected:
+          type: array
+          description: Cases the model wrote that could not be offered, after it was told why once. Model output — show as text.
+          items:
+            type: object
+            required: [title, reason]
+            properties:
+              title: { type: string }
+              reason: { type: string }
+        try: { type: boolean, description: "Each draft was asked to be run once on the environment." }
         pageRead: { type: boolean, description: "The start page reached the model; false: drafted from the description alone." }
         provider: { type: string, description: "The provider that wrote the drafts (QĐ-18); \"\" while queued." }
         model: { type: string, description: "The model that wrote the drafts, as its provider names it (a dated snapshot, say). After an Anthropic refusal fallback it is the fallback model, which can be outside the offered list." }

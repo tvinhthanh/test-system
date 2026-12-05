@@ -138,6 +138,23 @@ type Draft struct {
 	Priority string `json:"priority"` // p0..p3
 	Why      string `json:"why"`
 	Steps    []Step `json:"steps"`
+	Trial    *Trial `json:"trial,omitempty"` // how a try on the site went; nil when not tried
+}
+
+// Trial is one try of a draft on the site, before the tester keeps it:
+// Status is CasePassed, CaseFailed or CaseError; Step the 1-based step that
+// did not pass (0 when none or when the case could not start).
+type Trial struct {
+	Status string `json:"status"`
+	Step   int    `json:"step"`
+	Error  string `json:"error"`
+	Note   string `json:"note,omitempty"` // what the try changed in the draft, if anything
+}
+
+// Rejection is a case the model wrote that cannot be offered, and why.
+type Rejection struct {
+	Title  string `json:"title"`
+	Reason string `json:"reason"`
 }
 
 // Status of a draft request.
@@ -159,6 +176,8 @@ type DraftRequest struct {
 	TestType      string
 	Status        string
 	Drafts        []Draft
+	Rejected      []Rejection // what the model wrote that could not be offered
+	Try           bool        // each draft is run once on the site before it is shown
 	PageRead      bool
 	Provider      string
 	Model         string
@@ -181,6 +200,7 @@ type NewDraft struct {
 	Context       string // what to cover, ≤ 4000 bytes
 	Count         int    // 0 = 5
 	TestType      string // "" or one of the plan test types
+	Try           bool   // run each draft once on the site
 	Actor         string
 }
 

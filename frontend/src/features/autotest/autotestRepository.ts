@@ -67,7 +67,18 @@ export interface AutoDraft {
   count: number;
   testType: string;
   status: "queued" | "done" | "error";
-  drafts: { title: string; priority: string; why: string; steps: AutoStep[] }[];
+  drafts: {
+    title: string;
+    priority: string;
+    why: string;
+    steps: AutoStep[];
+    /** How the draft's one run on the site went; absent when not tried. */
+    trial?: DraftTrial;
+  }[];
+  /** Cases the model wrote that could not be offered, and why. */
+  rejected: { title: string; reason: string }[];
+  /** Each draft was run once on the site. */
+  try: boolean;
   pageRead: boolean;
   model: string;
   keySource: string;
@@ -75,6 +86,14 @@ export interface AutoDraft {
   requestedBy: string;
   createdAt: string;
   finishedAt: string | null;
+}
+export interface DraftTrial {
+  status: "passed" | "failed" | "error";
+  /** The 1-based step that did not pass; 0 when none. */
+  step: number;
+  error: string;
+  /** What the try changed in the draft (a check taken from the page), if anything. */
+  note?: string;
 }
 export interface DraftInput {
   environmentId: string;
@@ -84,6 +103,8 @@ export interface DraftInput {
   context: string;
   count: number;
   testType: string;
+  /** Run each draft once on the site before showing it (default no). */
+  try?: boolean;
 }
 export type FailureKind =
   | "input"
@@ -325,6 +346,16 @@ function spec(value: unknown): AutoSpec {
       : null,
   };
 }
+function trial(value: unknown): DraftTrial {
+  const t = d.record(value);
+  return {
+    status: oneOf(t.status, ["passed", "failed", "error"]),
+    step: d.integer(t.step ?? 0),
+    error: d.string(t.error ?? ""),
+    ...(t.note ? { note: d.string(t.note) } : {}),
+  };
+}
+
 function draft(value: unknown): AutoDraft {
   const x = d.record(value);
   return {
@@ -346,10 +377,21 @@ function draft(value: unknown): AutoDraft {
           priority: d.string(c.priority),
           why: d.string(c.why ?? ""),
           steps: steps(c.steps),
+          ...(c.trial == null ? {} : { trial: trial(c.trial) }),
         };
       },
       15,
     ),
+    // Older servers send neither: nothing was rejected or tried.
+    rejected: d.array(
+      x.rejected ?? [],
+      (v) => {
+        const r = d.record(v);
+        return { title: d.string(r.title), reason: d.string(r.reason) };
+      },
+      50,
+    ),
+    try: d.boolean(x.try ?? false),
     pageRead: d.boolean(x.pageRead),
     model: d.string(x.model ?? ""),
     keySource: d.string(x.keySource ?? ""),

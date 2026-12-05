@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -279,8 +280,9 @@ func (s *service) open(ctx context.Context, orgID string, env tenancy.Environmen
 // ------------------------------------------------------------------ drafts
 
 func (s *service) DraftWorker(concurrency int) *queue.Worker {
-	// Reading the page and a streamed answer of up to 32k tokens.
-	return &queue.Worker{Queue: s.q, DB: s.DB, Kind: JobDraft, Handle: s.runDraft, Concurrency: concurrency, Lease: 15 * time.Minute, Poll: 2 * time.Second}
+	// Reading the page, up to two streamed answers of up to 32k tokens, and
+	// the tries (TrialTime) when asked for.
+	return &queue.Worker{Queue: s.q, DB: s.DB, Kind: JobDraft, Handle: s.runDraft, Concurrency: concurrency, Lease: 30 * time.Minute, Poll: 2 * time.Second}
 }
 
 func (s *service) runDraft(ctx context.Context, job queue.Job) error {
@@ -344,7 +346,8 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 			view = nil // drafted from the description; page_read says so
 		}
 	}
-	res, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: draftSystem, User: draftPrompt(d, view), Schema: draftSchema, MaxTokens: 32000})
+	user := draftPrompt(d, view)
+	res, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: draftSystem, User: user, Schema: draftSchema, MaxTokens: 32000})
 	if err != nil {
 		if msg := llmMessage(err, acct); msg != "" {
 			return fail(msg)
@@ -354,18 +357,238 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 		}
 		return fail("The AI service could not be reached: " + err.Error())
 	}
-	drafts, err := parseDrafts(res.JSON, d.Count, d.Inputs, d.Account != "")
+	tree := ""
+	if view != nil {
+		tree = view.Tree
+	}
+	// Tried, a check's text the model left in "expected" is tried as its
+	// value: the site tells whether the guess holds.
+	trying := d.Try && s.Browser != nil
+	guessed := map[[2]string]bool{}
+	if trying {
+		res.JSON = takeExpected(res.JSON, guessed)
+	}
+	drafts, rejected, err := parseDrafts(res.JSON, d.Count, d.Inputs, d.Account != "", tree, d.Target)
 	if err != nil {
 		return fail(err.Error())
+	}
+	inTok, outTok, served := res.InputTokens, res.OutputTokens, res.ServedBy(acct.Model)
+	// One more turn with the reasons: a model fixes most of what it is told
+	// is wrong. The fix is a bonus; any trouble keeps the first answer.
+	if len(rejected) > 0 && len(drafts) < d.Count {
+		fix, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: draftSystem, User: repairPrompt(user, res.JSON, rejected, d.Count-len(drafts)), Schema: draftSchema, MaxTokens: 32000})
+		if err == nil {
+			inTok, outTok = inTok+fix.InputTokens, outTok+fix.OutputTokens
+			if trying {
+				fix.JSON = takeExpected(fix.JSON, guessed)
+			}
+			if fixed, still, err := parseDrafts(fix.JSON, d.Count-len(drafts), d.Inputs, d.Account != "", tree, d.Target); err == nil {
+				drafts, rejected = mergeFixes(drafts, rejected, fixed, still)
+			}
+		}
+	}
+	if trying {
+		in, out, err := s.tryDrafts(ctx, p.OrgID, d, drafts)
+		if err != nil {
+			return err
+		}
+		inTok, outTok = inTok+in, outTok+out
+		noteGuesses(drafts, guessed)
 	}
 	b, err := json.Marshal(drafts)
 	if err != nil {
 		return err
 	}
+	rj, err := json.Marshal(rejected)
+	if err != nil {
+		return err
+	}
 	_, err = q.Exec(ctx, `UPDATE auto_drafts SET status = 'done', drafts = $2, page_read = $3, provider = $4, model = $5, key_source = $6,
-		input_tokens = $7, output_tokens = $8, finished_at = clock_timestamp() WHERE id = $1`,
-		d.ID, b, view != nil, acct.Provider, res.ServedBy(acct.Model), source, res.InputTokens, res.OutputTokens)
+		input_tokens = $7, output_tokens = $8, rejected = $9, finished_at = clock_timestamp() WHERE id = $1`,
+		d.ID, b, view != nil, acct.Provider, served, source, inTok, outTok, rj)
 	return err
+}
+
+// mergeFixes adds the fixed cases the tester does not have yet; a case
+// stays rejected, with its latest reason, until a fix of it is kept.
+func mergeFixes(drafts []Draft, rejected []Rejection, fixed []Draft, still []Rejection) ([]Draft, []Rejection) {
+	titles := map[string]bool{}
+	for _, d := range drafts {
+		titles[d.Title] = true
+	}
+	for _, d := range fixed {
+		if !titles[d.Title] {
+			titles[d.Title] = true
+			drafts = append(drafts, d)
+		}
+	}
+	out := []Rejection{}
+	seen := map[string]bool{}
+	for _, r := range slices.Concat(still, rejected) {
+		if !titles[r.Title] && !seen[r.Title] && len(out) < MaxRejected {
+			seen[r.Title] = true
+			out = append(out, r)
+		}
+	}
+	return drafts, out
+}
+
+// TrialTime bounds the tries of one draft request, so the job ends well
+// inside its lease; drafts not reached say so.
+const TrialTime = 15 * time.Minute
+
+// tryDrafts runs each draft once on the site, as a run would (no repairs),
+// and records how it went on the draft.
+func (s *service) tryDrafts(ctx context.Context, orgID string, d DraftRequest, drafts []Draft) (int64, int64, error) {
+	tctx, cancel := context.WithTimeout(ctx, TrialTime)
+	defer cancel()
+	run := Run{ProjectID: d.ProjectID, OrgID: orgID, EnvironmentID: d.EnvironmentID}
+	var inTok, outTok int64
+	try := func(title string, steps []Step) (caseOutcome, *Trial, error) {
+		o, err := s.execute(tctx, run, RunCase{Title: title, Spec: Spec{ProjectID: d.ProjectID, Target: d.Target, Account: d.Account, Inputs: d.Inputs, Steps: steps}})
+		if err != nil {
+			return o, nil, err
+		}
+		tr := &Trial{Status: o.status, Error: o.err}
+		for j, r := range o.results {
+			if r.Status == "failed" {
+				tr.Step, tr.Error = j+1, r.Error
+				break
+			}
+		}
+		tr.Error = cut(tr.Error, 1000)
+		return o, tr, nil
+	}
+	for i := range drafts {
+		if tctx.Err() != nil {
+			drafts[i].Trial = &Trial{Status: CaseError, Error: "Not tried: the time for tries ran out."}
+			continue
+		}
+		o, tr, err := try(drafts[i].Title, drafts[i].Steps)
+		if err != nil {
+			if ctx.Err() != nil {
+				return inTok, outTok, ctx.Err()
+			}
+			drafts[i].Trial = &Trial{Status: CaseError, Error: cut("The try could not finish: "+err.Error(), 1000)}
+			continue
+		}
+		drafts[i].Trial = tr
+		// The actions ran and a text check failed: the model guessed the
+		// text before it saw this page. One look at it, and one more try.
+		k := tr.Step - 1
+		if tr.Status != CaseFailed || k < 0 || k >= len(o.results) || o.results[k].Kind != "assert" || o.failureView == nil || !lookable(drafts[i].Steps, k) {
+			continue
+		}
+		value, reason, in, out := s.lookAgain(tctx, orgID, drafts[i], k, tr.Error, *o.failureView)
+		inTok, outTok = inTok+int64(in), outTok+int64(out)
+		if value == "" {
+			continue
+		}
+		steps := slices.Clone(drafts[i].Steps)
+		was := steps[k].Value
+		steps[k].Value = value
+		if _, tr2, err := try(drafts[i].Title, steps); err == nil && tr2.Status == CasePassed {
+			tr2.Note = cut(fmt.Sprintf("Step %d now looks for %q (it looked for %q), as the page showed after the steps: %s", k+1, value, was, reason), 1000)
+			drafts[i].Steps, drafts[i].Trial = steps, tr2
+		}
+	}
+	return inTok, outTok, nil
+}
+
+// takeExpected copies a text check's "expected" into its empty "value" —
+// small models put the text there — and notes each (title, text) in
+// guessed. An answer it cannot read is returned as it is.
+func takeExpected(raw json.RawMessage, guessed map[[2]string]bool) json.RawMessage {
+	var a struct {
+		Cases []map[string]any `json:"cases"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return raw
+	}
+	for _, c := range a.Cases {
+		title, _ := c["title"].(string)
+		steps, _ := c["steps"].([]any)
+		for _, x := range steps {
+			st, _ := x.(map[string]any)
+			do, _ := st["do"].(string)
+			value, _ := st["value"].(string)
+			expected, _ := st["expected"].(string)
+			expected = strings.TrimSpace(expected)
+			if needsValue[do] && isCheck(Step{Do: do}) && strings.TrimSpace(value) == "" && expected != "" && len(expected) <= 200 {
+				st["value"] = expected
+				guessed[[2]string{cut(title, 300), expected}] = true
+			}
+		}
+	}
+	b, err := json.Marshal(a)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+// noteGuesses tells, on a tried draft, which check tried a text taken from
+// "expected" — unless a second look already replaced it and said so.
+func noteGuesses(drafts []Draft, guessed map[[2]string]bool) {
+	for i := range drafts {
+		tr := drafts[i].Trial
+		if tr == nil || tr.Note != "" {
+			continue
+		}
+		for k, st := range drafts[i].Steps {
+			if guessed[[2]string{drafts[i].Title, st.Value}] && st.Value == st.Expected {
+				tr.Note = cut(fmt.Sprintf("Step %d looks for %q, the text the model wrote as what should be seen; the try checked it on the site.", k+1, st.Value), 1000)
+				break
+			}
+		}
+	}
+}
+
+// lookable: step k is a text check (expect_text, expect_url, expect_title)
+// that comes after an action, so the page it reads is the one the actions
+// left. A case of checks only is not made to pass by copying the page.
+func lookable(steps []Step, k int) bool {
+	if !slices.Contains([]string{"expect_text", "expect_url", "expect_title"}, steps[k].Do) || strings.Contains(steps[k].Value, "{{") {
+		return false
+	}
+	return slices.ContainsFunc(steps[:k], func(s Step) bool { return !isCheck(s) && s.Do != "wait" })
+}
+
+// lookAgain asks the model what on view proves what step k of the draft
+// means to; "" when it finds nothing, or answers what view does not show.
+func (s *service) lookAgain(ctx context.Context, orgID string, d Draft, k int, errText string, view View) (value, reason string, in, out int) {
+	if s.LLM == nil || s.Keys == nil {
+		return "", "", 0, 0
+	}
+	acct, _, ok, err := s.Keys.Credentials(ctx, orgID)
+	if err != nil || !ok {
+		return "", "", 0, 0
+	}
+	res, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: checkSystem, User: checkPrompt(d, k, errText, view), Schema: checkSchema, MaxTokens: 2000})
+	if err != nil {
+		return "", "", 0, 0
+	}
+	in, out = int(res.InputTokens), int(res.OutputTokens)
+	var a struct{ Value, Reason string }
+	if json.Unmarshal(res.JSON, &a) != nil {
+		return "", "", in, out
+	}
+	value = strings.TrimSpace(a.Value)
+	if value == "" || len(value) > 500 || strings.Contains(value, "{{") || value == d.Steps[k].Value || !shows(view, d.Steps[k].Do, value) {
+		return "", "", in, out
+	}
+	return value, cut(strings.TrimSpace(a.Reason), 300), in, out
+}
+
+// shows: the page holds value where a check of that kind reads it.
+func shows(v View, do, value string) bool {
+	switch do {
+	case "expect_url":
+		return strings.Contains(v.URL, value)
+	case "expect_title":
+		return strings.Contains(v.Title, value)
+	}
+	return strings.Contains(v.Tree, value)
 }
 
 // ------------------------------------------------------------------- cases
@@ -384,6 +607,7 @@ type caseOutcome struct {
 	err         string
 	finalShot   []byte
 	failureShot []byte
+	failureView *View // the page when the failing step ended
 	tokensIn    int
 	tokensOut   int
 }
@@ -484,6 +708,13 @@ func (s *service) execute(ctx context.Context, run Run, rc RunCase) (caseOutcome
 		return caseOutcome{}, err
 	}
 	spec := rc.Spec
+	// A case that checks nothing passes whatever the site shows (seen in the
+	// pilot: "start → /inbox" passed on a "Page not found" page). Cases saved
+	// before drafts had to carry a check still exist, so the run says so
+	// instead of counting it as passed.
+	if !slices.ContainsFunc(spec.Steps, isCheck) {
+		return caseOutcome{status: CaseError, err: "This case checks nothing, so it cannot pass: add an expect_* or check_* step that says what the page should show."}, nil
+	}
 	vars := withBuiltins(spec.Inputs, nil)
 	on, err := ParseVariant(rc.Variant)
 	if err != nil {
@@ -558,6 +789,8 @@ func (s *service) execute(ctx context.Context, run Run, rc RunCase) (caseOutcome
 		out.err = fmt.Sprintf("Step %d: %s", i+1, r.Error)
 		if o.View != nil {
 			out.failureShot = o.View.Screenshot
+			v := *o.View
+			out.failureView = &v
 		}
 		break
 	}

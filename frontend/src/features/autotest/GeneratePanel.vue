@@ -5,6 +5,9 @@
 // browser, the model reads it and writes cases made of steps. Drafts are
 // suggestions: the tester ticks, edits and keeps them — only then are they
 // test cases. While drafting, the request is read again every 3 s.
+// Asked to, the server also runs each draft once on the site, and a draft
+// that did not pass comes unticked with what went wrong; what the model
+// wrote that could not be offered is listed with the reason.
 import { Pencil, Play, Save, Sparkles, X } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useServices } from "../../app/providers/services";
@@ -39,6 +42,7 @@ const inputs = ref<Record<string, string>>({});
 const context = ref("");
 const count = ref("5");
 const testType = ref("functional");
+const tryDrafts = ref(false);
 const request = shallowRef<AutoDraft | null>(null);
 const mutation = useMutation();
 
@@ -54,6 +58,7 @@ async function draft() {
         context: context.value.trim(),
         count: Number(count.value),
         testType: testType.value,
+        try: tryDrafts.value,
       },
       signal,
     ),
@@ -77,7 +82,11 @@ watch(request, (r) => {
       inputs: { ...r.inputs },
       steps: d.steps.map((s) => ({ ...s })),
     }));
-    picked.value = new Set(r.drafts.map((_, i) => i));
+    // A tried draft that did not pass is offered, not picked: its steps or
+    // its expectation need a look first (or the site has a bug).
+    picked.value = new Set(
+      r.drafts.flatMap((d, i) => (!d.trial || d.trial.status === "passed" ? [i] : [])),
+    );
   }
   if (r?.status !== "queued") return;
   timer = setTimeout(async () => {
@@ -119,6 +128,8 @@ async function keep(run: boolean) {
   if (ids) emit("saved", ids, run);
 }
 const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
+const trials = computed(() => request.value?.drafts.map((d) => d.trial) ?? []);
+const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "Tried: could not run" };
 </script>
 <template>
   <section class="generate-panel bg-card space-y-4 rounded-lg border p-4" aria-labelledby="generate-title">
@@ -183,6 +194,10 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
             <option v-for="n in ['3', '5', '8', '12']" :key="n" :value="n">{{ n }}</option>
           </NativeSelect>
         </div>
+        <label class="flex min-h-9 items-center gap-2 text-sm">
+          <input id="gen-try" v-model="tryDrafts" type="checkbox" class="accent-primary size-4" />
+          Try each draft on the site
+        </label>
         <Button
           type="submit"
           :disabled="mutation.busy.value !== null || request?.status === 'queued'"
@@ -191,7 +206,8 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
         <span class="text-muted-foreground text-xs"
           >Uses {{ model }} with the {{ keySource === "organization" ? "organization's" : "server's" }} key.
           The page is opened on the server{{ account ? `, signed in as ${account}` : "" }}, and its structure
-          is sent with your words — never the account's password.</span
+          is sent with your words — never the account's password.<template v-if="tryDrafts">
+            Trying runs each draft's steps on {{ base.replace(/\/$/, "") }}, form sends included.</template></span
         >
       </div>
       <ErrorNote
@@ -201,7 +217,11 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
     </form>
 
     <p v-if="request?.status === 'queued'" class="text-muted-foreground text-sm" role="status">
-      Opening the page and drafting — usually under a minute…
+      {{
+        request.try
+          ? "Opening the page, drafting and trying each draft — this can take a few minutes…"
+          : "Opening the page and drafting — usually under a minute…"
+      }}
     </p>
     <p v-else-if="request?.status === 'error'" class="text-danger text-sm" role="alert">
       {{ request.error }}
@@ -212,8 +232,19 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
         alone — check each element before you keep them.
       </p>
       <p v-if="!forms.length" class="text-muted-foreground text-sm">
-        The model wrote no case that can run. Describe the page differently and try again.
+        The model wrote no case that can run and checks its outcome. Describe the page and what should be seen differently, and try again.
       </p>
+      <details v-if="request.rejected.length" class="draft-rejected text-sm">
+        <summary class="text-muted-foreground cursor-pointer">
+          {{ request.rejected.length }} case{{ request.rejected.length === 1 ? "" : "s" }} the model wrote could not be
+          offered
+        </summary>
+        <ul class="text-muted-foreground mt-1 list-disc space-y-0.5 pl-6 text-xs">
+          <li v-for="(r, i) in request.rejected" :key="i">
+            <span class="text-foreground">{{ r.title }}</span> — {{ r.reason }}
+          </li>
+        </ul>
+      </details>
       <ul class="space-y-2">
         <li v-for="(f, i) in forms" :key="i" class="draft-case rounded-md border p-3">
           <div class="flex items-start gap-2">
@@ -228,11 +259,24 @@ const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
               <span class="block text-sm font-medium">{{ f.title }}</span>
               <span v-if="why[i]" class="text-muted-foreground block text-xs">{{ why[i] }}</span>
             </label>
+            <Badge
+              v-if="trials[i]"
+              :variant="trials[i]!.status === 'passed' ? 'secondary' : 'destructive'"
+              class="draft-trial"
+              >{{ trialLabel[trials[i]!.status] }}</Badge
+            >
             <Badge variant="outline">{{ f.priority.toUpperCase() }}</Badge>
             <Button size="sm" variant="ghost" @click="editing = editing === i ? null : i"
               ><Pencil />{{ editing === i ? "Done" : "Edit" }}</Button
             >
           </div>
+          <p
+            v-if="trials[i] && trials[i]!.status !== 'passed'"
+            class="text-danger mt-1 pl-6 text-xs"
+          >
+            {{ trials[i]!.step ? `Step ${trials[i]!.step}: ` : "" }}{{ trials[i]!.error }}
+          </p>
+          <p v-if="trials[i]?.note" class="draft-trial-note text-muted-foreground mt-1 pl-6 text-xs">{{ trials[i]!.note }}</p>
           <ol v-if="editing !== i" class="text-muted-foreground mt-2 list-decimal space-y-0.5 pl-10 text-xs">
             <li v-for="(s, j) in f.steps" :key="j">
               {{ s.say || describeStep(s) }}<template v-if="s.expected"> → {{ s.expected }}</template>
