@@ -40,6 +40,8 @@ jobs:
           bash -n server/atp.sh
           bash server/tests/doctor.sh
           bash server/tests/ai.sh
+          bash server/tests/update.sh
+          bash server/tests/eol.sh
 
   backend:
     runs-on: ubuntu-24.04

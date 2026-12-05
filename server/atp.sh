@@ -533,10 +533,14 @@ fw_nft() {
 
 cmd_update() {
 	need_env; need git "https://git-scm.com"
+	# Migrations only go forward: the dump taken here, with the code that made
+	# it, is the only way back. Without one, do not change anything.
+	local prev; prev=$(git -C "$ROOT" rev-parse HEAD)
+	cmd_backup || die "backup before update failed — nothing pulled or migrated (no rollback point). Fix the backup first, or run git pull and up yourself knowing there is no way back"
 	say "pulling the latest code"
 	git -C "$ROOT" pull --ff-only
-	cmd_backup || warn "backup before update failed — continuing"
 	cmd_up
+	say "rollback point: commit $prev and the newest dump in '$0 backups' (restore it into a new database with backend/deploy/backup/restore.sh)"
 }
 
 # ---- self-hosted AI (QĐ-20, docs/adr-002-ai-engine.md) -------------------
