@@ -125,7 +125,9 @@ func (s *fakeSession) Close(context.Context) error { return nil }
 type fakeLLM struct {
 	mu     sync.Mutex
 	calls  []llm.Request
-	served string // the model the answers name; "" like an answer that names none
+	served string   // the model the answers name; "" like an answer that names none
+	drafts []string // answers to draft calls, in turn; the default answer when empty
+	checks []string // answers to check-fix calls, in turn; "nothing shown" when empty
 }
 
 func (f *fakeLLM) JSON(_ context.Context, req llm.Request) (llm.Result, error) {
@@ -135,6 +137,13 @@ func (f *fakeLLM) JSON(_ context.Context, req llm.Request) (llm.Result, error) {
 	var answer string
 	switch req.System {
 	case draftSystem:
+		f.mu.Lock()
+		if len(f.drafts) > 0 {
+			answer, f.drafts = f.drafts[0], f.drafts[1:]
+			f.mu.Unlock()
+			break
+		}
+		f.mu.Unlock()
 		answer = `{"cases":[
 		 {"title":"Gửi tin nhắn","priority":"p0","why":"Chat chính.","steps":[
 		  {"do":"fill","by":"role","role":"textbox","name":"Tin nhắn","value":"{{noi_dung}}","say":"Nhập tin","expected":""},
@@ -146,6 +155,13 @@ func (f *fakeLLM) JSON(_ context.Context, req llm.Request) (llm.Result, error) {
 		 {"title":"Priority off the list","priority":"urgent","why":"","steps":[
 		  {"do":"expect_title","by":"","role":"","name":"","value":"Chat","say":"","expected":""}]}
 		]}`
+	case checkSystem:
+		f.mu.Lock()
+		answer = `{"value":"","reason":"The page does not show it."}`
+		if len(f.checks) > 0 {
+			answer, f.checks = f.checks[0], f.checks[1:]
+		}
+		f.mu.Unlock()
 	case healSystem:
 		answer = `{"action":"replace","reason":"Nút Send giờ tên là Gửi.","steps":[{"do":"click","by":"role","role":"button","name":"Gửi","value":"","say":"","expected":""}]}`
 	case loginSystem:

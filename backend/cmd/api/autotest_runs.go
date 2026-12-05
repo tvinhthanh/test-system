@@ -18,29 +18,31 @@ import (
 // ---------------------------------------------------------------- drafts
 
 type autoDraftDTO struct {
-	ID            string            `json:"id"`
-	EnvironmentID string            `json:"environmentId"`
-	Target        string            `json:"target"`
-	Account       string            `json:"account"`
-	Inputs        map[string]string `json:"inputs"`
-	Context       string            `json:"context"`
-	Count         int               `json:"count"`
-	TestType      string            `json:"testType"`
-	Status        string            `json:"status"`
-	Drafts        []autotest.Draft  `json:"drafts"`
-	PageRead      bool              `json:"pageRead"`
-	Provider      string            `json:"provider"`
-	Model         string            `json:"model"`
-	KeySource     string            `json:"keySource"`
-	Error         string            `json:"error"`
-	RequestedBy   string            `json:"requestedBy"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	FinishedAt    *time.Time        `json:"finishedAt"`
+	ID            string               `json:"id"`
+	EnvironmentID string               `json:"environmentId"`
+	Target        string               `json:"target"`
+	Account       string               `json:"account"`
+	Inputs        map[string]string    `json:"inputs"`
+	Context       string               `json:"context"`
+	Count         int                  `json:"count"`
+	TestType      string               `json:"testType"`
+	Status        string               `json:"status"`
+	Drafts        []autotest.Draft     `json:"drafts"`
+	Rejected      []autotest.Rejection `json:"rejected"`
+	Try           bool                 `json:"try"`
+	PageRead      bool                 `json:"pageRead"`
+	Provider      string               `json:"provider"`
+	Model         string               `json:"model"`
+	KeySource     string               `json:"keySource"`
+	Error         string               `json:"error"`
+	RequestedBy   string               `json:"requestedBy"`
+	CreatedAt     time.Time            `json:"createdAt"`
+	FinishedAt    *time.Time           `json:"finishedAt"`
 }
 
 func autoDraftOut(dr autotest.DraftRequest) autoDraftDTO {
 	out := autoDraftDTO{ID: dr.ID, EnvironmentID: dr.EnvironmentID, Target: dr.Target, Account: dr.Account, Inputs: dr.Inputs, Context: dr.Context,
-		Count: dr.Count, TestType: dr.TestType, Status: dr.Status, Drafts: dr.Drafts, PageRead: dr.PageRead, Provider: dr.Provider, Model: dr.Model, KeySource: dr.KeySource,
+		Count: dr.Count, TestType: dr.TestType, Status: dr.Status, Drafts: dr.Drafts, Rejected: dr.Rejected, Try: dr.Try, PageRead: dr.PageRead, Provider: dr.Provider, Model: dr.Model, KeySource: dr.KeySource,
 		Error: dr.Error, RequestedBy: dr.RequestedBy, CreatedAt: dr.CreatedAt}
 	if !dr.FinishedAt.IsZero() {
 		at := dr.FinishedAt
@@ -62,12 +64,13 @@ func (d *dashboard) createAutoDraft(w http.ResponseWriter, r *http.Request) {
 		Context       string            `json:"context"`
 		Count         int               `json:"count"`
 		TestType      string            `json:"testType"`
+		Try           bool              `json:"try"`
 	}
 	if !decodeBounded(w, r, &req, 64<<10) {
 		return
 	}
 	dr, err := d.auto.RequestDraft(r.Context(), autotest.NewDraft{ProjectID: string(scope.ProjectID), OrgID: string(scope.OrgID), EnvironmentID: req.EnvironmentID,
-		Target: req.Target, Account: req.Account, Inputs: req.Inputs, Context: req.Context, Count: req.Count, TestType: req.TestType, Actor: d.actor(r, p)})
+		Target: req.Target, Account: req.Account, Inputs: req.Inputs, Context: req.Context, Count: req.Count, TestType: req.TestType, Try: req.Try, Actor: d.actor(r, p)})
 	if err != nil {
 		if errors.Is(err, autotest.ErrNotFound) {
 			httpx.WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "environmentId is not an environment of this project", map[string]any{"field": "environmentId"})

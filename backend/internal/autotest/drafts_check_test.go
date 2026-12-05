@@ -21,7 +21,7 @@ func TestParseDraftsDropsCasesWithoutACheck(t *testing.T) {
 	  {"do":"goto","by":"","role":"","name":"","value":"/sign-in","say":"","expected":""},
 	  {"do":"check_accessibility","by":"","role":"","name":"","value":"","say":"","expected":""}]}
 	]}`)
-	drafts, err := parseDrafts(raw, 10, nil, false)
+	drafts, _, err := parseDrafts(raw, 10, nil, false, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
