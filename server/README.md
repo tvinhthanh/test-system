@@ -50,13 +50,13 @@ the table when actually performed. Do not store passwords/tokens in evidence.
 
 | Check | Required Result | Status |
 | --- | --- | --- |
-| Preflight | `doctor --pilot` passes on the deployment host | Pending |
-| Tester access | A second device signs in over trusted HTTPS at the configured address | Pending |
-| Daily workflow | Requirement -> case -> plan -> assignment -> failure/bug/evidence -> retest -> named release decision | Pending |
-| Restart persistence | Record IDs and evidence bytes, restart API/worker, then reopen the same history and download identical evidence | Pending |
-| Database backup | `backup`, list dumps with `backups`, and `backup-copy <off-host-destination>`; verify the destination is actually outside this host | Pending |
-| Artifact backup | Separate durable backup/versioning/retention for the object store, including config/key recovery | Pending |
-| Restore drill | Restore DB and artifacts in an isolated environment; verify history, access, evidence bytes and worker recovery | Pending |
+| Preflight | `doctor --pilot` passes on the deployment host | Pass 2026-12-03 (laptop pilot, see below) |
+| Tester access | A second device signs in over trusted HTTPS at the configured address | Pending: tunnel serves Cloudflare HTTPS; sign-in from a second device not yet done |
+| Daily workflow | Requirement -> case -> plan -> assignment -> failure/bug/evidence -> retest -> named release decision | Scripted pass 2026-12-03 (`live-manual-history.mjs`); team run is #5 |
+| Restart persistence | Record IDs and evidence bytes, restart API/worker, then reopen the same history and download identical evidence | Pass 2026-12-03: unplanned engine crash, api/worker restart, full stack + S3 restart |
+| Database backup | `backup`, list dumps with `backups`, and `backup-copy <off-host-destination>`; verify the destination is actually outside this host | Partial: `backup`/`backups`/`backup-copy` pass to a local folder; off-host copy (USB) pending |
+| Artifact backup | Separate durable backup/versioning/retention for the object store, including config/key recovery | Partial: S3 volume tarball + credentials file taken with the store stopped; off-host copy pending, no versioning/retention |
+| Restore drill | Restore DB and artifacts in an isolated environment; verify history, access, evidence bytes and worker recovery | Pass 2026-12-03, RTO about 1.5 min scripted (api only; worker not started on the restored copy) |
 | Team acceptance | Testers complete their own project cycle and record gaps/critical issues | Pending |
 
 `backup-copy` copies database dumps only. It does not copy the object-store
@@ -64,6 +64,47 @@ bucket, guarantee an off-host destination or perform a restore. Keep deployment
 secrets recoverable through an approved secure backup; TOKEN_PEPPER is needed
 for existing tokens and MFA enrollment. Never run `reset` on retained demo or
 pilot data: it deletes the Compose data and backup volumes.
+
+### Laptop pilot run, 2026-12-03
+
+Commit `13e644e` (main `f8818ec` + docs). Host: the project laptop, Windows 10
+Pro, 16 logical CPUs, 15.4 GB RAM (8 GB to Docker Desktop, Linux engine),
+Docker Compose v5.1.4. Address: a Cloudflare quick tunnel
+(`https://<random>.trycloudflare.com`, Cloudflare's certificate) to Caddy on
+`https://localhost:8443`; no LAN port opened. Whether this laptop counts as
+the pilot host is the project owner's call — issue #4 asks for a suitable
+internal host.
+
+- Config: `APP_ENV=staging`, `COOKIE_SECURE=true`, `MAIL=off` (staging
+  refuses the plaintext mail catcher), `OBJSTORE=s3`. The bucket is a local
+  SeaweedFS 4.56 container (the MinIO images are no longer pullable) with
+  its own volume, reached through a local-only Caddy route on the tunnel
+  host so the presigned URLs work from outside. That route needs
+  `Cache-Control: no-transform`: Cloudflare otherwise compresses text
+  objects and drops `Content-Length`, the api reads size 0 and the upload
+  fails with `SIZE_MISMATCH`.
+- `doctor --pilot`: pass. Reporter `npm run example` through the tunnel:
+  13/13 artifacts. `live-check`, `live-manual-history`, `live-case-bulk`,
+  `live-specialized-results` (system Chrome, via `https://localhost:8443`):
+  all pass, with a dedicated tenant and maintainer.
+- Persistence: 4 runs and 31 verified artifacts, every object's sha256 equal
+  to the database row, unchanged after an unplanned Docker Desktop crash,
+  after `restart api worker`, and after stopping the whole stack and the
+  store. A quick tunnel gets a new name on every start, so DOMAIN,
+  DASHBOARD_ORIGINS, PUBLIC_URL and OBJSTORE_ENDPOINT must be rewritten and
+  api/worker/caddy recreated after cloudflared restarts.
+- Backup and restore drill: `backup` (1.3 MB dump), `backup-copy` to a local
+  folder, store volume tarred with the store stopped. Restored into a new
+  network with a new Postgres (`restore.sh`: 38 runs, 116 results, 55
+  migrations), a new store from the tarball and a new api: `migrate` applied
+  0, the same 31/31 byte matches, sign-in, run list and an evidence download
+  with the stored sha256. 92 s from backup start to verified restore.
+- Found: `restore.sh` and `atp.sh` are checked out with CRLF on Windows
+  (`core.autocrlf=true`), and bash in the Linux containers stops on
+  `set -o pipefail`; the drill used a copy with CR removed. The `backups`
+  volume holds zero-byte `.partial` dumps from earlier failed daily runs.
+- Pending: sign-in from a second device, a copy of the backups off this
+  host, artifact versioning/retention, and who accepts this host.
 
 ## For Testers Without The Source (QĐ-14)
 

@@ -296,13 +296,13 @@ relative timestamps keep replay payloads stable. Ingest tests passed after the
 fix; production flaky-window behavior is unchanged.
 Owner selected both PLAN/SPEC and GitHub Issues for work tracking.
 
-| Issue                                                    | Work                                         | Status / Dependency                                  |
-| -------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------- |
-| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | done; CI 46982931476 green incl. E2E, ready to close |
-| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | needs host; after #3                                 |
-| [#5](https://github.com/tvinhthanh/test-system/issues/5) | Tester workflow acceptance                   | needs team and #4                                    |
-| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | needs #4 and real pilot workload/team                |
-| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | after #5 and #6                                      |
+| Issue                                                    | Work                                         | Status / Dependency                                                                                        |
+| -------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [#3](https://github.com/tvinhthanh/test-system/issues/3) | GĐ4 and ingest CI regression                 | done; CI 46982931476 green incl. E2E, ready to close                                                       |
+| [#4](https://github.com/tvinhthanh/test-system/issues/4) | Durable demo host / restart / backup-restore | laptop pilot 2026-12-03: doctor/restart/restore pass; second device, off-host copy, owner sign-off pending |
+| [#5](https://github.com/tvinhthanh/test-system/issues/5) | Tester workflow acceptance                   | needs team and #4                                                                                          |
+| [#6](https://github.com/tvinhthanh/test-system/issues/6) | Pilot load / soak / security                 | needs #4 and real pilot workload/team                                                                      |
+| [#7](https://github.com/tvinhthanh/test-system/issues/7) | VPS staging / migration / rollback           | after #5 and #6                                                                                            |
 
 All issues are open with needs-triage. Passing local checks does not close a
 host/team/CI gate; update issue evidence and this plan together.
@@ -677,6 +677,17 @@ pagination helper, status badge, or fixture layer without first checking these
 files and updating this plan.
 
 ## Change Log
+
+### 2026-12-03 (GĐ1 laptop pilot, issue #4)
+
+- Staging stack on the project laptop behind a Cloudflare quick tunnel,
+  S3 artifacts in a local SeaweedFS container. `doctor --pilot` and the four
+  live scripts pass; 31/31 artifact bytes survive a Docker crash and two
+  restarts; backup → isolated restore matches byte for byte (92 s).
+  Evidence and what is still pending: `server/README.md` → Laptop pilot run.
+- Found: CRLF checkouts of `restore.sh`/`atp.sh` break bash in Linux
+  containers; Cloudflare strips `Content-Length` from compressed text
+  objects unless the bucket route sends `Cache-Control: no-transform`.
 
 ### 2026-11-24 (user-guide screenshots)
 
