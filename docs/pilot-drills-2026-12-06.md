@@ -61,7 +61,18 @@ The restore needed the `.gitattributes` fix below: the worktree's
 `set: pipefail: invalid option name`, exactly as on 2026-12-03; after
 re-checkout with `eol=lf` it ran unmodified.
 
-Worker on the restored copy: WORKER_RESULT_PLACEHOLDER
+Worker on the restored copy: **not proven end to end.** It started its
+`run.finished`, `ai.investigation` and `aisuggest.draft` pools against the
+copy and reported healthy on its own port (`:9090`; the image's default
+healthcheck probes the api port, which compose overrides). The one job
+still `running` at backup time (`autotest.draft`, 30 min lease) was not
+picked up after its lease ran out. That is expected here: that pool only
+starts with `URLCHECK=on`, which the drill turned off. A fresh ingest
+(create → events → finish → `run.finished`) was then sent to the copy, but
+the Docker engine stopped answering at about 00:35 UTC (see below) before
+the result could be read. `backend/test/restore` covers worker recovery in
+CI against a seeded world; on a real host this step still has to be
+repeated with the full set of worker pools.
 
 ## Drill B: migration and rollback (#7)
 
@@ -136,6 +147,18 @@ it is listed as remaining work in #6.
   backed-up path before relying on this host.
 - Backups made today are on this laptop (scratchpad and the `backups`
   volume). That is not an off-host backup.
+
+## Laptop capacity incident (during this session)
+
+At about 00:35 UTC the Docker Desktop engine stopped answering (API 500s,
+`docker ps` hung), and the live stack returned 502 through the tunnel and
+on `https://localhost:8443`. `vmmem` stood at about 7.2 GB of the 8 GB
+given to Docker. At the same moment the host was running the full `atp`
+stack, Ollama, a Supabase stack, another project's containers, another
+session's Go test Postgres and the six drill containers. The drill
+containers were removed once the engine answered again. This is
+evidence for #4 and #6: a shared 8 GB laptop is not a pilot host, and
+drills of this size need a host of their own.
 
 ## What is still missing, by issue
 
