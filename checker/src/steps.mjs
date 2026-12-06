@@ -210,7 +210,12 @@ export async function runStep(page, s, ctx) {
       return until(async () => !(await loc.isVisible()) || "", `${describe(s, ctx.vars)} is still visible`);
     case "expect_text":
       return until(async () => {
-        const text = loc ? await loc.innerText({ timeout: 1000 }) : await page.locator("body").innerText({ timeout: 1000 });
+        // A form field's text includes the browser's own message about it
+        // ("Please include an '@'…"): a refused form shows it in a bubble,
+        // never in the page's text.
+        const text = loc
+          ? await loc.evaluate((el) => [el.innerText, el.validationMessage].filter(Boolean).join("\n"), null, { timeout: 1000 })
+          : await page.locator("body").innerText({ timeout: 1000 });
         return text.includes(value) || "";
       }, `the text “${cut(value, 120)}” is not on ${loc ? describe(s, ctx.vars) : "the page"}`);
     case "expect_url":
@@ -301,7 +306,46 @@ export async function lookAt(page, limit = 16_000) {
     tree = `(the page could not be read: ${firstLine(err)})`;
   }
   if (tree.length > limit) tree = tree.slice(0, limit) + "\n… (cut)";
-  return { url: page.url(), title: await page.title().catch(() => ""), tree };
+  return { url: page.url(), title: await page.title().catch(() => ""), tree, refused: await refusedFields(page) };
+}
+
+/**
+ * The visible form fields the browser itself refuses (required and empty, a
+ * wrong email, too short…), as role, accessible name and the browser's own
+ * message. A form with such a field is not sent: the browser shows the
+ * message in a bubble that is in neither the page's text nor its tree.
+ */
+export async function refusedFields(page) {
+  return page
+    .evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll("input, select, textarea")) {
+        if (out.length >= 20) break;
+        if (!el.willValidate || el.validity.valid) continue;
+        const box = el.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        const type = (el.getAttribute("type") || "").toLowerCase();
+        const role =
+          el.tagName === "SELECT" ? "combobox"
+          : type === "checkbox" ? "checkbox"
+          : type === "radio" ? "radio"
+          : type === "number" ? "spinbutton"
+          : type === "range" ? "slider"
+          : type === "search" ? "searchbox"
+          : "textbox";
+        const by = el.getAttribute("aria-labelledby");
+        const name =
+          el.getAttribute("aria-label") ||
+          (by ? by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : "") ||
+          (el.labels?.[0]?.innerText ?? "") ||
+          el.getAttribute("placeholder") ||
+          el.getAttribute("title") ||
+          "";
+        out.push({ role, name: name.replace(/\s+/g, " ").trim().slice(0, 200), message: el.validationMessage.slice(0, 300) });
+      }
+      return out;
+    })
+    .catch(() => []);
 }
 
 /**

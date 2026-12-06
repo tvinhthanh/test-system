@@ -356,6 +356,14 @@ type View struct {
 	Title      string
 	Tree       string
 	Screenshot []byte // JPEG, when asked
+	// Refused: the visible form fields the browser itself refuses, with its
+	// own message — shown in a bubble, in neither the page text nor Tree.
+	Refused []Refused
+}
+
+// Refused is a form field the browser will not send, and what it says.
+type Refused struct {
+	Role, Name, Message string
 }
 
 // LLM is what this module needs of platform/llm.

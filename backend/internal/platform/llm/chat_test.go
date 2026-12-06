@@ -384,3 +384,27 @@ func TestCheckKeyChat(t *testing.T) {
 		}
 	}
 }
+
+// The operator's endpoint (a small local model, ollama on the pilot) is
+// asked at a low temperature: qwen2.5:7b at its default (0.7) followed the
+// draft rules in one answer and not in the next for the same page. Hosted
+// providers keep their defaults (OpenAI's reasoning models refuse the field).
+func TestChatAsksTheOperatorsModelAtALowTemperature(t *testing.T) {
+	var seen map[string]any
+	srv := chatServer(t, func(w http.ResponseWriter, _ *http.Request, body map[string]any) {
+		seen = body
+		reply(w, body, casesAnswer, "stop")
+	})
+	if _, err := mustNew(t, Custom, srv.URL).JSON(context.Background(), ask(Custom, "qwen2.5:7b")); err != nil {
+		t.Fatal(err)
+	}
+	if seen["temperature"] != 0.2 {
+		t.Errorf("operator endpoint temperature: %v", seen["temperature"])
+	}
+	if _, err := mustNew(t, "openai", srv.URL).JSON(context.Background(), ask("openai", "gpt-6-astra")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := seen["temperature"]; ok {
+		t.Errorf("a hosted provider got a temperature: %v", seen)
+	}
+}

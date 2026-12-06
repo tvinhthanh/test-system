@@ -37,6 +37,12 @@ const pages = {
         document.getElementById("m").value = "";
       };
     </script></main>`),
+  // The browser's own form checks: a blocked submit shows a bubble, never page text.
+  "/subscribe": html("Newsletter", `<main><h1>Newsletter</h1>
+    <form onsubmit="event.preventDefault(); document.getElementById('ok').textContent = 'Subscribed'">
+      <label>Email <input name="email" type="email" required></label>
+      <button type="submit">Subscribe</button>
+    </form><p id="ok"></p></main>`),
   "/inbox": html("Inbox", `<main><h1>Inbox</h1><a href="/message?to=bob">Bob</a></main>`),
   // A single-page app's sign-in: no new document — the form posts with fetch,
   // the answer comes late, then the app swaps the screen and the address.
@@ -179,6 +185,35 @@ test("a missing element is a locator failure, a wrong expectation an assert fail
     const unknown = await s.run([step({ do: "fill", by: "label", name: "Message", value: "{{nope}}" })], vars);
     assert.equal(unknown.results[0].kind, "input");
     assert.match(unknown.results[0].error, /unknown variable \{\{nope\}\}/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a form the browser refuses: its message is read on the field and shown in the view", async () => {
+  const s = await Session.open(browser, { base, policy });
+  try {
+    await s.run([step({ do: "goto", value: "/subscribe" })], {});
+    const first = await s.look();
+    assert.deepEqual(first.refused?.map((f) => [f.role, f.name]), [["textbox", "Email"]], "an empty required field is listed");
+    await s.run([
+      step({ do: "fill", by: "role", role: "textbox", name: "Email", value: "not-an-email" }),
+      step({ do: "click", by: "role", role: "button", name: "Subscribe" }),
+    ], {});
+    const view = await s.look();
+    const msg = view.refused?.[0]?.message ?? "";
+    assert.match(msg, /@/, "the browser's message names the missing @");
+    const onPage = await s.run([step({ do: "expect_text", value: msg.slice(0, 20) })], {});
+    assert.equal(onPage.ok, false, "the bubble is not page text");
+    const onField = await s.run([step({ do: "expect_text", by: "role", role: "textbox", name: "Email", value: msg.slice(0, 20) })], {});
+    assert.equal(onField.ok, true, onField.results[0]?.error);
+    const sent = await s.run([
+      step({ do: "fill", by: "role", role: "textbox", name: "Email", value: "a@example.com" }),
+      step({ do: "click", by: "role", role: "button", name: "Subscribe" }),
+      step({ do: "expect_text", value: "Subscribed" }),
+    ], {});
+    assert.equal(sent.ok, true);
+    assert.deepEqual((await s.look()).refused, [], "a valid form lists nothing");
   } finally {
     await s.close();
   }

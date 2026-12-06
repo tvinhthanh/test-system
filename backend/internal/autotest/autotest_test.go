@@ -71,7 +71,12 @@ func (s *fakeSession) view() View {
 	if strings.Contains(s.url, "/login") {
 		return View{URL: s.url, Title: "Đăng nhập", Tree: loginTree, Screenshot: []byte{0xFF, 0xD8, 0xFF, 1}}
 	}
-	return View{URL: s.url, Title: "Chat", Tree: chatTree + "\n- log: " + s.sent, Screenshot: []byte{0xFF, 0xD8, 0xFF, 2}}
+	v := View{URL: s.url, Title: "Chat", Tree: chatTree + "\n- log: " + s.sent, Screenshot: []byte{0xFF, 0xD8, 0xFF, 2}}
+	if s.sent == "" {
+		// The message field is required: the browser refuses an empty one.
+		v.Refused = []Refused{{Role: "textbox", Name: "Tin nhắn", Message: "Please fill out this field."}}
+	}
+	return v
 }
 
 func (s *fakeSession) Run(_ context.Context, steps []Step, vars map[string]string) (Outcome, error) {
@@ -98,6 +103,11 @@ func (s *fakeSession) Run(_ context.Context, steps []Step, vars map[string]strin
 			return fail("locator", `locator.click: Timeout 10000ms exceeded waiting for getByRole('button', { name: 'Send' })`)
 		case st.Do == "fill" && st.Name == "Tin nhắn":
 			s.sent = value
+		case st.Do == "expect_text" && st.By == "role" && st.Name == "Tin nhắn":
+			// A field's text is the browser's message about it.
+			if v := s.view(); len(v.Refused) == 0 || !strings.Contains(v.Refused[0].Message, value) {
+				return fail("assert", "the text “"+value+"” is not on textbox “Tin nhắn”")
+			}
 		case st.Do == "expect_text" && !strings.Contains(s.view().Tree, value):
 			return fail("assert", "the text “"+value+"” is not on the page")
 		case IsCheck(st.Do):
@@ -128,6 +138,9 @@ type fakeLLM struct {
 	served string   // the model the answers name; "" like an answer that names none
 	drafts []string // answers to draft calls, in turn; the default answer when empty
 	checks []string // answers to check-fix calls, in turn; "nothing shown" when empty
+	// intents: answers to what-a-case-expects calls, in turn; when empty,
+	// one that agrees with a check answer that names no outcome.
+	intents []string
 }
 
 func (f *fakeLLM) JSON(_ context.Context, req llm.Request) (llm.Result, error) {
@@ -160,6 +173,13 @@ func (f *fakeLLM) JSON(_ context.Context, req llm.Request) (llm.Result, error) {
 		answer = `{"value":"","reason":"The page does not show it."}`
 		if len(f.checks) > 0 {
 			answer, f.checks = f.checks[0], f.checks[1:]
+		}
+		f.mu.Unlock()
+	case intentSystem:
+		f.mu.Lock()
+		answer = `{"expects":""}`
+		if len(f.intents) > 0 {
+			answer, f.intents = f.intents[0], f.intents[1:]
 		}
 		f.mu.Unlock()
 	case healSystem:

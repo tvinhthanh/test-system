@@ -365,13 +365,19 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 	// value: the site tells whether the guess holds.
 	trying := d.Try && s.Browser != nil
 	guessed := map[[2]string]bool{}
+	added := map[string]string{} // title → the check's placeholder text
 	if trying {
-		res.JSON = takeExpected(res.JSON, guessed)
+		res.JSON = addChecks(takeExpected(res.JSON, guessed), added)
+	}
+	startTitle := ""
+	if view != nil {
+		startTitle = view.Title
 	}
 	drafts, rejected, err := parseDrafts(res.JSON, d.Count, d.Inputs, d.Account != "", tree, d.Target)
 	if err != nil {
 		return fail(err.Error())
 	}
+	drafts, rejected = dropStartChecks(drafts, rejected, startTitle)
 	inTok, outTok, served := res.InputTokens, res.OutputTokens, res.ServedBy(acct.Model)
 	// One more turn with the reasons: a model fixes most of what it is told
 	// is wrong. The fix is a bonus; any trouble keeps the first answer.
@@ -380,9 +386,10 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 		if err == nil {
 			inTok, outTok = inTok+fix.InputTokens, outTok+fix.OutputTokens
 			if trying {
-				fix.JSON = takeExpected(fix.JSON, guessed)
+				fix.JSON = addChecks(takeExpected(fix.JSON, guessed), added)
 			}
 			if fixed, still, err := parseDrafts(fix.JSON, d.Count-len(drafts), d.Inputs, d.Account != "", tree, d.Target); err == nil {
+				fixed, still = dropStartChecks(fixed, still, startTitle)
 				drafts, rejected = mergeFixes(drafts, rejected, fixed, still)
 			}
 		}
@@ -393,6 +400,7 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 			return err
 		}
 		inTok, outTok = inTok+in, outTok+out
+		drafts, rejected = keepFoundChecks(drafts, rejected, added)
 		noteGuesses(drafts, guessed)
 	}
 	b, err := json.Marshal(drafts)
@@ -407,6 +415,42 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 		input_tokens = $7, output_tokens = $8, rejected = $9, finished_at = clock_timestamp() WHERE id = $1`,
 		d.ID, b, view != nil, acct.Provider, served, source, inTok, outTok, rj)
 	return err
+}
+
+// dropStartChecks drops from each draft the checks that hold whatever its
+// steps do — an address check for "/" (every address has one), and after a
+// click or Enter a title the start page (startTitle) already has — and
+// rejects a draft left with no check: it would pass without proving
+// anything. A case that only looks may check the start page's title.
+func dropStartChecks(drafts []Draft, rejected []Rejection, startTitle string) ([]Draft, []Rejection) {
+	out := drafts[:0]
+	for _, d := range drafts {
+		var gone []string
+		sent := false // a check of the start page's title is the point of a case that only looks
+		kept := d.Steps[:0]
+		for _, s := range d.Steps {
+			v := strings.TrimSpace(s.Value)
+			holds := s.Do == "expect_url" && (strings.Trim(v, "/") == "" || samePage(v, "/") && strings.Contains(v, "://")) ||
+				sent && s.Do == "expect_title" && startTitle != "" && v != "" && strings.Contains(startTitle, v)
+			if s.Do == "click" || s.Do == "press" && strings.EqualFold(v, "Enter") {
+				sent = true
+			}
+			if holds {
+				gone = append(gone, fmt.Sprintf("%s %q", s.Do, v))
+				continue
+			}
+			kept = append(kept, s)
+		}
+		d.Steps = kept
+		if len(gone) > 0 && !slices.ContainsFunc(d.Steps, isCheck) {
+			if len(rejected) < MaxRejected {
+				rejected = append(rejected, Rejection{Title: d.Title, Reason: fmt.Sprintf("its checks (%s) hold on the start page before any step, so they prove nothing — check what the steps change", strings.Join(gone, ", "))})
+			}
+			continue
+		}
+		out = append(out, d)
+	}
+	return out, rejected
 }
 
 // mergeFixes adds the fixed cases the tester does not have yet; a case
@@ -482,13 +526,28 @@ func (s *service) tryDrafts(ctx context.Context, orgID string, d DraftRequest, d
 		value, reason, in, out := s.lookAgain(tctx, orgID, drafts[i], k, tr.Error, *o.failureView)
 		inTok, outTok = inTok+int64(in), outTok+int64(out)
 		if value == "" {
+			value, reason = stoppedAt(drafts[i].Steps, k, *o.failureView)
+		}
+		if value == "" {
 			continue
 		}
 		steps := slices.Clone(drafts[i].Steps)
 		was := steps[k].Value
 		steps[k].Value = value
+		where := ""
+		// Not in the page's text but in the browser's message on a field:
+		// the check reads that field.
+		if f, ok := refusedWith(*o.failureView, value); ok && steps[k].Do == "expect_text" && !strings.Contains(o.failureView.Tree, value) {
+			steps[k].By, steps[k].Role, steps[k].Name = "role", f.Role, f.Name
+			where = fmt.Sprintf(" on %s %q", f.Role, f.Name)
+		} else if steps[k].Do == "expect_text" && steps[k].By != "" && strings.Contains(o.failureView.Tree, value) {
+			// Found in the page's text: read from the page, not from the
+			// element the guess named.
+			steps[k].By, steps[k].Role, steps[k].Name = "", "", ""
+			where = " on the page"
+		}
 		if _, tr2, err := try(drafts[i].Title, steps); err == nil && tr2.Status == CasePassed {
-			tr2.Note = cut(fmt.Sprintf("Step %d now looks for %q (it looked for %q), as the page showed after the steps: %s", k+1, value, was, reason), 1000)
+			tr2.Note = cut(fmt.Sprintf("Step %d now looks for %q%s (it looked for %q), as the page showed after the steps: %s", k+1, value, where, was, reason), 1000)
 			drafts[i].Steps, drafts[i].Trial = steps, tr2
 		}
 	}
@@ -525,6 +584,80 @@ func takeExpected(raw json.RawMessage, guessed map[[2]string]bool) json.RawMessa
 		return raw
 	}
 	return b
+}
+
+// addChecks gives a case that sends something (a click, or Enter) and checks
+// nothing a page-wide expect_text to be found: its placeholder is what the
+// model wrote as what should be seen, or the title, and is noted in added.
+// The try then looks at the page the actions leave for the real value; see
+// keepFoundChecks. An answer it cannot read is returned as it is.
+func addChecks(raw json.RawMessage, added map[string]string) json.RawMessage {
+	var a struct {
+		Cases []map[string]any `json:"cases"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return raw
+	}
+	for _, c := range a.Cases {
+		title, _ := c["title"].(string)
+		title = cut(title, 300)
+		steps, _ := c["steps"].([]any)
+		sends, checks, guess := false, false, ""
+		for _, x := range steps {
+			st, _ := x.(map[string]any)
+			do, _ := st["do"].(string)
+			value, _ := st["value"].(string)
+			expected, _ := st["expected"].(string)
+			if isCheck(Step{Do: do}) {
+				checks = true
+			}
+			if do == "click" || do == "press" && strings.EqualFold(strings.TrimSpace(value), "Enter") {
+				sends = true
+			}
+			if e := strings.TrimSpace(expected); e != "" && len(e) <= 200 && !strings.Contains(e, "{{") {
+				guess = e
+			}
+		}
+		if checks || !sends || title == "" || len(steps) >= MaxSteps {
+			continue
+		}
+		if guess == "" {
+			guess = title
+		}
+		c["steps"] = append(steps, map[string]any{"do": "expect_text", "by": "", "role": "", "name": "", "value": guess,
+			"say": "What the page shows after the steps", "expected": guess})
+		added[title] = guess
+	}
+	b, err := json.Marshal(a)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+// keepFoundChecks keeps a draft that had a check added only when the try
+// replaced its placeholder with a value seen on the page and then passed;
+// the others are rejected as checking nothing, as they would be untried.
+func keepFoundChecks(drafts []Draft, rejected []Rejection, added map[string]string) ([]Draft, []Rejection) {
+	out := drafts[:0]
+	for _, d := range drafts {
+		guess, ok := added[d.Title]
+		if !ok {
+			out = append(out, d)
+			continue
+		}
+		last := len(d.Steps) - 1
+		if d.Trial != nil && d.Trial.Status == CasePassed && d.Steps[last].Value != guess {
+			d.Steps[last].Say, d.Steps[last].Expected = "The page shows "+cut(d.Steps[last].Value, 200), ""
+			d.Trial.Note = cut(fmt.Sprintf("Step %d was added: the case checked nothing. %s", last+1, d.Trial.Note), 1000)
+			out = append(out, d)
+			continue
+		}
+		if len(rejected) < MaxRejected {
+			rejected = append(rejected, Rejection{Title: d.Title, Reason: "it checks nothing: no expect_* or check_* step says what the page should show, and the page after its steps showed nothing that proves it"})
+		}
+	}
+	return out, rejected
 }
 
 // noteGuesses tells, on a tried draft, which check tried a text taken from
@@ -564,13 +697,30 @@ func (s *service) lookAgain(ctx context.Context, orgID string, d Draft, k int, e
 	if err != nil || !ok {
 		return "", "", 0, 0
 	}
-	res, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: checkSystem, User: checkPrompt(d, k, errText, view), Schema: checkSchema, MaxTokens: 2000})
+	// What the case means to see, asked without the page.
+	ir, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: intentSystem, User: intentPrompt(d, k), Schema: intentSchema, MaxTokens: 200})
 	if err != nil {
 		return "", "", 0, 0
 	}
-	in, out = int(res.InputTokens), int(res.OutputTokens)
-	var a struct{ Value, Reason string }
-	if json.Unmarshal(res.JSON, &a) != nil {
+	in, out = int(ir.InputTokens), int(ir.OutputTokens)
+	var intent struct {
+		Expects string `json:"expects"`
+	}
+	if json.Unmarshal(ir.JSON, &intent) != nil {
+		return "", "", in, out
+	}
+	res, err := s.LLM.JSON(ctx, llm.Request{Account: acct, System: checkSystem, User: checkPrompt(d, k, errText, view), Schema: checkSchema, MaxTokens: 2000})
+	if err != nil {
+		return "", "", in, out
+	}
+	in, out = in+int(res.InputTokens), out+int(res.OutputTokens)
+	var a struct {
+		TitleExpects string `json:"title_expects"`
+		PageShows    string `json:"page_shows"`
+		Value        string `json:"value"`
+		Reason       string `json:"reason"`
+	}
+	if json.Unmarshal(res.JSON, &a) != nil || a.PageShows != intent.Expects || a.TitleExpects != a.PageShows {
 		return "", "", in, out
 	}
 	value = strings.TrimSpace(a.Value)
@@ -588,7 +738,51 @@ func shows(v View, do, value string) bool {
 	case "expect_title":
 		return strings.Contains(v.Title, value)
 	}
+	if _, ok := refusedWith(v, value); ok && do == "expect_text" {
+		return true
+	}
 	return strings.Contains(v.Tree, value)
+}
+
+// stoppedAt: when the steps before text check k sent a form (a click, or
+// Enter) and the browser refused it, the first sentence of the message the
+// user sees — that of the field the check names when it is refused, else
+// of the first refused field, the one the browser stops at. "" otherwise:
+// a form never sent proves nothing by its fields' messages.
+func stoppedAt(steps []Step, k int, v View) (value, reason string) {
+	if steps[k].Do != "expect_text" || len(v.Refused) == 0 || !slices.ContainsFunc(steps[:k], func(s Step) bool {
+		return s.Do == "click" || s.Do == "press" && strings.EqualFold(strings.TrimSpace(s.Value), "Enter")
+	}) {
+		return "", ""
+	}
+	f := v.Refused[0]
+	for _, r := range v.Refused {
+		if steps[k].By != "" && strings.EqualFold(strings.TrimSpace(steps[k].Name), r.Name) {
+			f = r
+			break
+		}
+	}
+	if !slices.Contains(Roles, f.Role) || strings.TrimSpace(f.Name) == "" || strings.TrimSpace(f.Message) == "" {
+		return "", ""
+	}
+	// The first sentence stays when the typed value changes ("Please include
+	// an '@' in the email address. 'x' is missing an '@'.").
+	msg := strings.TrimSpace(f.Message)
+	if i := strings.Index(msg, ". "); i > 0 {
+		msg = msg[:i+1]
+	}
+	return cut(msg, 300), fmt.Sprintf("the browser would not send the form; %s %q says %q", f.Role, f.Name, cut(f.Message, 200))
+}
+
+// refusedWith: the field whose browser message holds value, when a step can
+// name it by role.
+func refusedWith(v View, value string) (Refused, bool) {
+	for _, r := range v.Refused {
+		if strings.Contains(r.Message, value) && slices.Contains(Roles, r.Role) && strings.TrimSpace(r.Name) != "" {
+			return r, true
+		}
+	}
+	return Refused{}, false
 }
 
 // ------------------------------------------------------------------- cases

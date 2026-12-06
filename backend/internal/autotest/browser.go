@@ -37,11 +37,23 @@ type wireView struct {
 	Tree       string   `json:"tree"`
 	Screenshot string   `json:"screenshot"`
 	Console    []string `json:"console"`
+	Refused    []struct {
+		Role    string `json:"role"`
+		Name    string `json:"name"`
+		Message string `json:"message"`
+	} `json:"refused"`
 }
 
 func (v wireView) view() View {
 	shot, _ := base64.StdEncoding.DecodeString(v.Screenshot)
-	return View{URL: v.URL, Title: v.Title, Tree: v.Tree, Screenshot: jpegOrNil(shot)}
+	out := View{URL: v.URL, Title: v.Title, Tree: v.Tree, Screenshot: jpegOrNil(shot)}
+	for _, r := range v.Refused {
+		if len(out.Refused) == 20 {
+			break
+		}
+		out.Refused = append(out.Refused, Refused{Role: cut(r.Role, 40), Name: cut(r.Name, 200), Message: cut(r.Message, 300)})
+	}
+	return out
 }
 
 func (h *httpBrowser) Open(ctx context.Context, base string, login *Login, on Variant) (Session, LoginResult, error) {

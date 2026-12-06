@@ -183,10 +183,13 @@ var providers = []Provider{
 
 // custom is the operator's endpoint: whatever answers there is assumed to
 // speak the common subset — one response, max_tokens, a schema when it
-// takes one (else JSON mode).
+// takes one (else JSON mode). It is usually a small local model, asked at a
+// low temperature: at its default one it follows the rules of a structured
+// answer in one call and not in the next.
 var custom = Provider{
 	ID: Custom, Label: "OpenAI-compatible endpoint (this server)", AnyModel: true,
 	wire: wireChat, maxField: "max_tokens", jsonSchema: true,
+	extra: map[string]any{"temperature": 0.2},
 }
 
 // Providers is the list the dashboard offers, in its order; the operator's
