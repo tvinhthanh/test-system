@@ -834,6 +834,50 @@ func TestParseDraftsDropsAGotoWithNoAddressAndSaysWhichCheckNamedNothing(t *test
 	}
 }
 
+// Round 10 on ATP /sign-in (and 3 of 4 direct calls): qwen's first case is
+// often only `goto /sign-in` — the page the case already starts on — with no
+// action and no check. Told only "it checks nothing", the repair turn wrote
+// it again the same way. It is told what is missing: the steps its title
+// describes. A goto to the start page before real steps stays (harmless,
+// and the step numbers in reasons match what the model wrote).
+func TestParseDraftsSaysACaseThatOnlyOpensItsStartPageDoesNothing(t *testing.T) {
+	tree := "- heading \"Sign in\" [level=1]\n- textbox \"Email\"\n- textbox \"Password\"\n- button \"Sign in\""
+	raw := json.RawMessage(`{"cases":[
+	 {"title":"Sign in with an empty password","priority":"p1","why":"","steps":[
+	  {"do":"goto","by":"","role":"","name":"","value":"/sign-in","say":"Go to the sign-in page","expected":""}]},
+	 {"title":"Sign in with an empty email","priority":"p1","why":"","steps":[
+	  {"do":"goto","by":"","role":"","name":"","value":"/sign-in","say":"Go to the sign-in page","expected":""},
+	  {"do":"fill","by":"role","role":"textbox","name":"Password","value":"pw","say":"","expected":""},
+	  {"do":"click","by":"role","role":"button","name":"Sign in","value":"","say":"","expected":""},
+	  {"do":"expect_text","by":"role","role":"textbox","name":"Email","value":"Please fill out this field.","say":"","expected":""}]}
+	]}`)
+	drafts, rejected, _ := parseDrafts(raw, 5, nil, false, tree, "/sign-in")
+	if len(drafts) != 1 || len(drafts[0].Steps) != 4 || drafts[0].Title != "Sign in with an empty email" {
+		t.Fatalf("drafts %+v rejected %+v", drafts, rejected)
+	}
+	if len(rejected) != 1 || !strings.Contains(rejected[0].Reason, "it only opens a page") ||
+		!strings.Contains(rejected[0].Reason, "Sign in with an empty password") {
+		t.Fatalf("rejected %+v", rejected)
+	}
+}
+
+// Repair probe (qwen2.5:7b, 3 calls): shown the whole first answer, the model
+// wrote the case that was already kept again (3 of 3) and left out the one
+// rejected (2 of 3). The repair turn is shown only the cases to rewrite.
+func TestRepairPromptShowsOnlyTheRejectedCases(t *testing.T) {
+	answer := json.RawMessage(`{"cases":[
+	 {"title":"Sign in with an empty password","priority":"p1","why":"","steps":[{"do":"goto","by":"","role":"","name":"","value":"/sign-in","say":"","expected":""}]},
+	 {"title":"Sign in with a wrong password","priority":"p1","why":"","steps":[{"do":"click","by":"role","role":"button","name":"Sign in","value":"","say":"","expected":""}]}]}`)
+	p := repairPrompt("FIRST", answer, []Rejection{{Title: "Sign in with an empty password", Reason: "it only opens a page"}}, 4)
+	if !strings.Contains(p, "Sign in with an empty password") || strings.Contains(p, "Sign in with a wrong password") {
+		t.Fatalf("repair prompt:\n%s", p)
+	}
+	// An answer it cannot read is shown as it is.
+	if p := repairPrompt("FIRST", json.RawMessage(`not json`), []Rejection{{Title: "x", Reason: "y"}}, 1); !strings.Contains(p, "not json") {
+		t.Fatalf("repair prompt:\n%s", p)
+	}
+}
+
 // Round 5 on ATP /sign-in: the two kept drafts passed their tries; two
 // others clicked with no element at all ("click needs an element") while
 // their words named the button. As with a role and no name, the one control

@@ -321,12 +321,42 @@ func draftPrompt(d DraftRequest, view *View) string {
 func repairPrompt(first string, answer json.RawMessage, rejected []Rejection, want int) string {
 	var b strings.Builder
 	b.WriteString(first)
-	fmt.Fprintf(&b, "\nYour answer was:\n%s\n\nThese cases cannot be used:\n", cut(string(answer), 24000))
+	fmt.Fprintf(&b, "\nThese cases from your answer cannot be used:\n%s\n\nWhy:\n", cut(string(rejectedCases(answer, rejected)), 24000))
 	for _, r := range rejected {
 		fmt.Fprintf(&b, "- %q: %s\n", r.Title, r.Reason)
 	}
 	fmt.Fprintf(&b, "\nWrite these cases again with the problems fixed, at most %d. Name every element exactly as the accessibility tree shows it (its role and name), never with a description of the step; end each case with an expect_* or check_* step. Answer with the rewritten cases only.\n", want)
 	return b.String()
+}
+
+// rejectedCases is the part of answer the repair turn rewrites: the cases
+// rejected by title. Shown the whole answer, qwen wrote the kept cases again
+// and left out the rejected ones. An answer it cannot read is returned as it is.
+func rejectedCases(answer json.RawMessage, rejected []Rejection) json.RawMessage {
+	var a struct {
+		Cases []map[string]any `json:"cases"`
+	}
+	if json.Unmarshal(answer, &a) != nil {
+		return answer
+	}
+	titles := map[string]bool{}
+	for _, r := range rejected {
+		titles[r.Title] = true
+	}
+	var out []map[string]any
+	for _, c := range a.Cases {
+		if t, _ := c["title"].(string); titles[cut(t, 300)] {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return answer
+	}
+	b, err := json.Marshal(map[string]any{"cases": out})
+	if err != nil {
+		return answer
+	}
+	return b
 }
 
 func healPrompt(title string, done []Step, failed Step, errText string, view View) string {
@@ -466,6 +496,12 @@ func draftProblem(d *Draft, inputs map[string]string, account bool, tree, start 
 		}
 	}
 	d.Steps = kept
+	// Only opening a page — often the one it starts on; qwen writes its first
+	// case so — does nothing the title says. Told just "it checks nothing",
+	// a repair writes it the same way again.
+	if !slices.ContainsFunc(d.Steps, func(s Step) bool { return s.Do != "goto" && s.Do != "wait" }) && dropped == "" {
+		return fmt.Sprintf("it checks nothing and does nothing: it only opens a page, and no step does what %q says — write its steps on the page (fill, click, press…), then a check of what the page shows", cut(d.Title, 120))
+	}
 	if len(d.Steps) == 0 {
 		return "it checks nothing: no expect_* or check_* step says what the page should show" + dropped
 	}
