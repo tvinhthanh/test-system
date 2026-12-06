@@ -295,8 +295,12 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 		return nil
 	}
 	q := s.DB.Q(ctx)
-	d, err := scanDraft(q.QueryRow(ctx, `SELECT `+draftColumns+` FROM auto_drafts WHERE id = $1 AND project_id = $2 FOR UPDATE`, p.DraftID, p.ProjectID))
-	if errors.Is(err, ErrNotFound) || (err == nil && d.Status != StatusQueued) {
+	// Not locked FOR UPDATE: the drafts are written outside the job's
+	// transaction while they are tried (see publish), which a row lock held
+	// by that transaction would block. The queue's lease keeps a second
+	// worker off the job; a retry finds it queued or trying and starts over.
+	d, err := scanDraft(q.QueryRow(ctx, `SELECT `+draftColumns+` FROM auto_drafts WHERE id = $1 AND project_id = $2`, p.DraftID, p.ProjectID))
+	if errors.Is(err, ErrNotFound) || (err == nil && d.Status != StatusQueued && d.Status != StatusTrying) {
 		return nil
 	}
 	if err != nil {
@@ -395,7 +399,21 @@ func (s *service) runDraft(ctx context.Context, job queue.Job) error {
 		}
 	}
 	if trying {
-		in, out, err := s.tryDrafts(ctx, p.OrgID, d, drafts)
+		// The drafts are shown now, each try's outcome as it ends: with a
+		// local model the tries take many minutes, the drafts one call.
+		rj, _ := json.Marshal(rejected)
+		publish := func() {
+			b, err := json.Marshal(drafts)
+			if err != nil {
+				return
+			}
+			octx, cancel := outside()
+			defer cancel()
+			_, _ = s.DB.Q(octx).Exec(octx, `UPDATE auto_drafts SET status = 'trying', drafts = $2, rejected = $3, page_read = $4, provider = $5, model = $6, key_source = $7
+				WHERE id = $1 AND status IN ('queued', 'trying')`, d.ID, b, rj, view != nil, acct.Provider, served, source)
+		}
+		publish()
+		in, out, err := s.tryDrafts(ctx, p.OrgID, d, drafts, publish)
 		if err != nil {
 			return err
 		}
@@ -483,7 +501,8 @@ const TrialTime = 15 * time.Minute
 
 // tryDrafts runs each draft once on the site, as a run would (no repairs),
 // and records how it went on the draft.
-func (s *service) tryDrafts(ctx context.Context, orgID string, d DraftRequest, drafts []Draft) (int64, int64, error) {
+// tried is called after each draft's try, its outcome set on drafts.
+func (s *service) tryDrafts(ctx context.Context, orgID string, d DraftRequest, drafts []Draft, tried func()) (int64, int64, error) {
 	tctx, cancel := context.WithTimeout(ctx, TrialTime)
 	defer cancel()
 	run := Run{ProjectID: d.ProjectID, OrgID: orgID, EnvironmentID: d.EnvironmentID}
@@ -504,6 +523,9 @@ func (s *service) tryDrafts(ctx context.Context, orgID string, d DraftRequest, d
 		return o, tr, nil
 	}
 	for i := range drafts {
+		if i > 0 && tried != nil {
+			tried() // the one before ended
+		}
 		if tctx.Err() != nil {
 			drafts[i].Trial = &Trial{Status: CaseError, Error: "Not tried: the time for tries ran out."}
 			continue

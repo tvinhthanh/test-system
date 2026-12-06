@@ -31,6 +31,7 @@ type fakeBrowser struct {
 	opened   []string // base, and the login URL when signing in
 	variants []string // browser/device of each session that asked for one
 	vars     []map[string]string
+	onRun    func() // called as each Run starts, outside the lock
 }
 
 type fakeSession struct {
@@ -80,6 +81,9 @@ func (s *fakeSession) view() View {
 }
 
 func (s *fakeSession) Run(_ context.Context, steps []Step, vars map[string]string) (Outcome, error) {
+	if s.b.onRun != nil {
+		s.b.onRun()
+	}
 	s.b.mu.Lock()
 	s.b.vars = append(s.b.vars, vars)
 	s.b.mu.Unlock()

@@ -678,6 +678,18 @@ files and updating this plan.
 
 ## Change Log
 
+### 2026-12-06 (AI drafts shown while they are tried)
+
+- A draft request with tries now has status `trying`: the Generate panel
+  shows the drafts as soon as the server has written them, "N of M tried",
+  and a "Trying…" badge on each draft whose try has not ended; Edit and Keep
+  appear once every try has ended. Before, nothing showed until the last try
+  (20–30 minutes with qwen2.5:7b on a CPU).
+- Evidence: `tests/draft-review.test.ts` "shows the drafts while they are
+  still being tried" (fails on the previous panel); `vitest run` 154/154,
+  `vue-tsc` clean. Backend: migration 0057, `TestDraftShowsTheDraftsWhileTheyAreTried`.
+- Next: measure time to first drafts on the live stack.
+
 ### 2026-12-03 (GĐ1 laptop pilot, issue #4)
 
 - Staging stack on the project laptop behind a Cloudflare quick tunnel,

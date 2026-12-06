@@ -72,7 +72,9 @@ const picked = ref(new Set<number>());
 const editing = ref<number | null>(null);
 watch(request, (r) => {
   clearTimeout(timer);
-  if (r?.status === "done") {
+  // Shown while their tries run too (with a local model those take many
+  // minutes); edited and kept once every try has ended.
+  if (r?.status === "done" || r?.status === "trying") {
     forms.value = r.drafts.map((d) => ({
       title: d.title,
       priority: d.priority,
@@ -88,7 +90,7 @@ watch(request, (r) => {
       r.drafts.flatMap((d, i) => (!d.trial || d.trial.status === "passed" ? [i] : [])),
     );
   }
-  if (r?.status !== "queued") return;
+  if (r?.status !== "queued" && r?.status !== "trying") return;
   timer = setTimeout(async () => {
     pollAbort = new AbortController();
     try {
@@ -130,6 +132,8 @@ async function keep(run: boolean) {
 const why = computed(() => request.value?.drafts.map((d) => d.why) ?? []);
 const trials = computed(() => request.value?.drafts.map((d) => d.trial) ?? []);
 const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "Tried: could not run" };
+const trying = computed(() => request.value?.status === "trying");
+const triedCount = computed(() => trials.value.filter(Boolean).length);
 </script>
 <template>
   <section class="generate-panel bg-card space-y-4 rounded-lg border p-4" aria-labelledby="generate-title">
@@ -200,7 +204,7 @@ const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "T
         </label>
         <Button
           type="submit"
-          :disabled="mutation.busy.value !== null || request?.status === 'queued'"
+          :disabled="mutation.busy.value !== null || request?.status === 'queued' || request?.status === 'trying'"
           ><Sparkles />Draft cases</Button
         >
         <span class="text-muted-foreground text-xs"
@@ -219,19 +223,23 @@ const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "T
     <p v-if="request?.status === 'queued'" class="text-muted-foreground text-sm" role="status">
       {{
         request.try
-          ? "Opening the page, drafting and trying each draft — this can take a few minutes…"
+          ? "Opening the page and drafting — the drafts show here as soon as they are written, then each is tried…"
           : "Opening the page and drafting — usually under a minute…"
       }}
     </p>
     <p v-else-if="request?.status === 'error'" class="text-danger text-sm" role="alert">
       {{ request.error }}
     </p>
-    <template v-else-if="request?.status === 'done'">
+    <template v-else-if="request?.status === 'done' || request?.status === 'trying'">
+      <p v-if="trying" class="draft-trying text-muted-foreground text-sm" role="status">
+        Trying each draft on the site — {{ triedCount }} of {{ forms.length }} tried. Read them now; edit and keep
+        them when the tries end.
+      </p>
       <p v-if="!request.pageRead" class="text-warning text-sm" role="status">
         The page could not be read, so the drafts come from your description
         alone — check each element before you keep them.
       </p>
-      <p v-if="!forms.length" class="text-muted-foreground text-sm">
+      <p v-if="!forms.length && !trying" class="text-muted-foreground text-sm">
         The model wrote no case that can run and checks its outcome. Describe the page and what should be seen differently, and try again.
       </p>
       <details v-if="request.rejected.length" class="draft-rejected text-sm">
@@ -265,8 +273,9 @@ const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "T
               class="draft-trial"
               >{{ trialLabel[trials[i]!.status] }}</Badge
             >
+            <Badge v-else-if="trying" variant="outline" class="draft-trial-pending">Trying…</Badge>
             <Badge variant="outline">{{ f.priority.toUpperCase() }}</Badge>
-            <Button size="sm" variant="ghost" @click="editing = editing === i ? null : i"
+            <Button v-if="!trying" size="sm" variant="ghost" @click="editing = editing === i ? null : i"
               ><Pencil />{{ editing === i ? "Done" : "Edit" }}</Button
             >
           </div>
@@ -297,7 +306,7 @@ const trialLabel = { passed: "Tried: passed", failed: "Tried: failed", error: "T
           />
         </li>
       </ul>
-      <div v-if="forms.length" class="flex flex-wrap items-center gap-2">
+      <div v-if="forms.length && !trying" class="flex flex-wrap items-center gap-2">
         <Button :disabled="mutation.busy.value !== null || !picked.size" @click="keep(false)"
           ><Save />Keep {{ picked.size }} case{{ picked.size === 1 ? "" : "s" }}</Button
         >

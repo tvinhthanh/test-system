@@ -66,7 +66,8 @@ export interface AutoDraft {
   context: string;
   count: number;
   testType: string;
-  status: "queued" | "done" | "error";
+  /** trying: the drafts are written and shown; their tries are still running. */
+  status: "queued" | "trying" | "done" | "error";
   drafts: {
     title: string;
     priority: string;
@@ -367,7 +368,7 @@ function draft(value: unknown): AutoDraft {
     context: d.string(x.context ?? ""),
     count: d.integer(x.count),
     testType: d.string(x.testType ?? ""),
-    status: oneOf(x.status, ["queued", "done", "error"]),
+    status: oneOf(x.status, ["queued", "trying", "done", "error"]),
     drafts: d.array(
       x.drafts ?? [],
       (v) => {

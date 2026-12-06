@@ -196,6 +196,61 @@ func TestDraftTriesEachDraftWhenAsked(t *testing.T) {
 	}
 }
 
+// With a local model on a CPU the tries took tens of minutes, and nothing
+// was shown until all had ended. The drafts are shown as soon as they are
+// written — status "trying", read from outside the job's transaction — and
+// each try's outcome appears as it ends.
+func TestDraftShowsTheDraftsWhileTheyAreTried(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	answer := `{"cases":[
+	 {"title":"Send","priority":"p0","why":"","steps":[
+	  {"do":"fill","by":"role","role":"textbox","name":"Tin nhắn","value":"hi","say":"","expected":""},
+	  {"do":"click","by":"role","role":"button","name":"Gửi","value":"","say":"","expected":""},
+	  {"do":"expect_text","by":"","role":"","name":"","value":"hi","say":"","expected":""}]},
+	 {"title":"Send again","priority":"p1","why":"","steps":[
+	  {"do":"fill","by":"role","role":"textbox","name":"Tin nhắn","value":"yo","say":"","expected":""},
+	  {"do":"click","by":"role","role":"button","name":"Gửi","value":"","say":"","expected":""},
+	  {"do":"expect_text","by":"","role":"","name":"","value":"yo","say":"","expected":""}]}
+	]}`
+	f.model.drafts = []string{answer}
+	d, err := f.svc.RequestDraft(ctx, NewDraft{ProjectID: f.project, OrgID: f.org, EnvironmentID: f.env, Target: "/chat", Count: 2, Try: true, Actor: "tia"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string // status, drafts, tried, as runs start
+	f.browser.onRun = func() {
+		// Another connection, as the page polling the request would.
+		got, err := f.svc.Draft(context.Background(), f.project, d.ID)
+		if err != nil {
+			seen = append(seen, err.Error())
+			return
+		}
+		n := 0
+		for _, x := range got.Drafts {
+			if x.Trial != nil {
+				n++
+			}
+		}
+		// A try runs the browser more than once: note each change only.
+		if now := fmt.Sprintf("%s %d %d", got.Status, len(got.Drafts), n); len(seen) == 0 || seen[len(seen)-1] != now {
+			seen = append(seen, now)
+		}
+	}
+	if _, err := f.svc.DraftWorker(1).Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.browser.onRun = nil
+	// The page read first (still queued), then the two tries.
+	if strings.Join(seen, "|") != "queued 0 0|trying 2 0|trying 2 1" {
+		t.Fatalf("seen while drafting: %q", seen)
+	}
+	d, _ = f.svc.Draft(ctx, f.project, d.ID)
+	if d.Status != StatusDone || len(d.Drafts) != 2 || d.Drafts[1].Trial == nil || d.FinishedAt.IsZero() {
+		t.Fatalf("done: %+v", d)
+	}
+}
+
 // qwen2.5:7b on a sign-in page with no inputs and no account (pilot) made up
 // {{invalid_email}} and {{password}}, and every case was rejected for it. The
 // prompt says which variables exist, that any other value is written out,

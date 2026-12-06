@@ -609,7 +609,7 @@ func (s *service) RequestDraft(ctx context.Context, in NewDraft) (DraftRequest, 
 			return err
 		}
 		var waiting, today int
-		if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'queued'), count(*) FILTER (WHERE created_at > now() - interval '24 hours')
+		if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('queued', 'trying')), count(*) FILTER (WHERE created_at > now() - interval '24 hours')
 			FROM auto_drafts WHERE project_id = $1`, in.ProjectID).Scan(&waiting, &today); err != nil {
 			return err
 		}

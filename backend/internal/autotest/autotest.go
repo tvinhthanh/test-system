@@ -160,6 +160,7 @@ type Rejection struct {
 // Status of a draft request.
 const (
 	StatusQueued = "queued"
+	StatusTrying = "trying" // the drafts are shown; their tries are running
 	StatusDone   = "done"
 	StatusError  = "error"
 )

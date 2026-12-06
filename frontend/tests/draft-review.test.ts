@@ -105,3 +105,33 @@ it("says what a try changed in a draft", async () => {
   expect(w.find(".draft-trial-note").text()).toBe(note);
   expect(w.find<HTMLInputElement>(".draft-case input[type=checkbox]").element.checked).toBe(true);
 });
+
+// With a local model the tries take many minutes: the drafts are shown as
+// soon as the server has written them, with how many are tried so far, and
+// can be edited and kept once every try has ended.
+it("shows the drafts while they are still being tried", async () => {
+  const sent: unknown[] = [];
+  const w = panel(
+    done({
+      status: "trying",
+      try: true,
+      finishedAt: null,
+      drafts: [
+        { title: "Title shows", priority: "p2", why: "", steps: [check], trial: { status: "passed", step: 0, error: "" } },
+        { title: "Welcome text", priority: "p1", why: "", steps: [check] },
+      ],
+    }),
+    sent,
+  );
+  await w.find("#gen-try").setValue(true);
+  await w.find("form").trigger("submit");
+  await flushPromises();
+  expect(w.findAll(".draft-case").map((c) => c.find(".font-medium").text())).toEqual(["Title shows", "Welcome text"]);
+  expect(w.find(".draft-trial").text()).toBe("Tried: passed");
+  expect(w.find(".draft-trial-pending").text()).toBe("Trying…");
+  expect(w.find(".draft-trying").text()).toContain("1 of 2 tried");
+  expect(w.text()).not.toContain("Keep");
+  expect(w.findAll("button").some((b) => b.text().includes("Edit"))).toBe(false);
+  expect(w.find<HTMLButtonElement>("button[type=submit]").element.disabled).toBe(true);
+  w.unmount();
+});
