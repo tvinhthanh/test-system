@@ -543,6 +543,28 @@ govulncheck vẫn v1.9.0. Local với go1.26.11: `govulncheck ./...` → **0 đ�
 (18 advisory trong module require, không gọi); vet/build sạch, `go test ./...`
 trên Postgres 17 thật 36/36 package pass.
 
+**Dependency review 13-12:** final check trên `main` (743a4d8): `govulncheck
+./...` trên go1.26.11 báo **5 lỗ hổng stdlib được gọi**, cùng vá ở go1.26.12:
+GO-2026-7037 (cấp phát quá mức khi parse media type), GO-2026-7039
+(`mime/multipart` giữ header Content-Disposition lớn trong bộ nhớ — gọi qua
+`createScriptRun` và `tmEvidence`), GO-2026-7049 (kết nối HTTP/2 qua HTTPS proxy
+gộp nhầm authority), GO-2026-7051 (IDNA tốn CPU), GO-2026-7052
+(`httputil.ReverseProxy` tốn CPU với nhiều trailer). CI sẽ đỏ ở govulncheck ở
+lần chạy kế tiếp dù code không đổi. Vá: `toolchain go1.26.12` (dòng `go 1.25.5`
+giữ nguyên), CI `setup-go` + `golang:1.26.12-alpine` theo cùng; govulncheck vẫn
+v1.9.0. Local với go1.26.12: `govulncheck ./...` → **0 được gọi** (18 advisory
+trong module require, không gọi); gofmt/vet sạch, `go test ./...` trên Postgres
+17 thật (`RESTORE_TEST=1`) 39/39 package pass. Các job khác cũng chạy lại local:
+ai-engine 25 test + dataset khớp builder, reporter 25 test + outage trên binary
+thật, checker 34 test, `npm audit` 0 ở reporter/checker/frontend; frontend build
+và bundle gate pass. Chưa chạy local: `-race` (máy không có gcc), S3 SeaweedFS,
+Docker build, e2e compose — CI chạy. Phần frontend (của agent frontend):
+`tests/fixture-auto.test.ts` › "previews the auto test workflow…" chạm giới hạn
+5 s mặc định của vitest — 24 request tuần tự, mỗi request fixture chờ cố định
+180 ms (≈ 4,3 s), đo 4,5 s khi chạy riêng; khi máy bận nó timeout (1/3 lần chạy
+full suite ở đây). Cần nâng timeout của test đó hoặc cho fixture delay = 0 trong
+test.
+
 **Đối chiếu CI ngày 15-10:** [run #42 / 38384680965](https://github.com/tvinhthanh/test-system/actions/runs/38384680965)
 trên `76f6df0` đã completed/success. Backend pass govulncheck, test Postgres/S3,
 Docker build, Compose config, promtool và OpenAPI; frontend/reporter/E2E đều
