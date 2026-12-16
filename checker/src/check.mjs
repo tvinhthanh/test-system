@@ -427,8 +427,10 @@ async function phoneCheck(newContext, url, storageState) {
     const page = await ctx.newPage();
     await page.goto(url, { waitUntil: "load", timeout: NAV_TIMEOUT_MS });
     await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => {});
+    // clientWidth, not innerWidth: on a phone (isMobile) innerWidth grows to
+    // the content's width, so a page wider than the screen would measure 0.
     const fit = await page.evaluate(() => ({
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       viewport: !!document.querySelector('meta[name="viewport"]'),
     }));
     const shot = await page.screenshot({ type: "jpeg", quality: 60 }).catch(() => null);

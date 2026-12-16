@@ -1,0 +1,22 @@
+{"id":"home-broken-link","page":"/","kind":"links","rules":[{"check":"links","re":"404 .*/gone$"}]}
+{"id":"home-broken-link-2","page":"/","kind":"links","rules":[{"check":"links","re":"404 .*/old-pricing$"}]}
+{"id":"shop-img-alt","page":"/shop","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(image-alt,"}]}
+{"id":"shop-input-label","page":"/shop","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(label,"}]}
+{"id":"shop-contrast","page":"/shop","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(color-contrast,"}]}
+{"id":"shop-button-name","page":"/shop","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(button-name,"}]}
+{"id":"about-no-title","page":"/about","kind":"basics","rules":[{"check":"basics","re":"^No <title>"},{"check":"accessibility","re":"\\(document-title,"}]}
+{"id":"about-no-lang","page":"/about","kind":"basics","rules":[{"check":"basics","re":"^No lang on <html>"},{"check":"accessibility","re":"\\(html-has-lang,"}]}
+{"id":"about-no-description","page":"/about","kind":"basics","rules":[{"check":"basics","re":"^No meta description"}]}
+{"id":"about-no-h1","page":"/about","kind":"basics","rules":[{"check":"basics","re":"^No <h1>"}]}
+{"id":"about-link-name","page":"/about","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(link-name,"}]}
+{"id":"app-error-on-load","page":"/app","kind":"console","rules":[{"check":"console","re":"bench-boom-on-load"}]}
+{"id":"app-unhandled-rejection","page":"/app","kind":"console","rules":[{"check":"console","re":"bench-unhandled-rejection"}]}
+{"id":"app-console-error","page":"/app","kind":"console","rules":[{"check":"console","re":"bench-console-error"}]}
+{"id":"app-missing-script","page":"/app","kind":"requests","rules":[{"check":"requests","re":"/missing\\.js"}],"explains":[{"check":"console","re":"Failed to load resource"}]}
+{"id":"app-missing-image","page":"/app","kind":"requests","rules":[{"check":"requests","re":"/missing\\.png"}],"explains":[{"check":"console","re":"Failed to load resource"}]}
+{"id":"slow-lcp","page":"/slow","kind":"speed","rules":[{"check":"speed","status":["warning","failed"]}]}
+{"id":"wide-overflow","page":"/wide","kind":"mobile","rules":[{"check":"mobile","re":"wider than"}]}
+{"id":"about-no-viewport","page":"/about","kind":"mobile","rules":[{"check":"mobile","re":"^No viewport meta tag"}]}
+{"id":"form-select-name","page":"/form","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(select-name,"}]}
+{"id":"form-frame-title","page":"/form","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(frame-title,"}]}
+{"id":"form-aria-invalid-value","page":"/form","kind":"accessibility","rules":[{"check":"accessibility","re":"\\(aria-valid-attr-value,"}]}

@@ -14,6 +14,10 @@ const pages = {
     <meta name="description" content="A page with nothing wrong"></head>
     <body><main><h1>Hello</h1><p><a href="/other">Other page</a></p></main></body></html>`,
   "/other": `<!doctype html><html lang="en"><head><title>Other</title></head><body><h1>Other</h1></body></html>`,
+  // Has a viewport, so only the width can be wrong (found by bench B01).
+  "/wide": `<!doctype html><html lang="en"><head><title>Wide</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"></head>
+    <body style="margin:0"><main><h1>Wide</h1><div style="width:900px">a desktop-only table</div></main></body></html>`,
   "/bad": `<!doctype html><html><head></head><body style="margin:0">
     <div style="width:900px">wide</div>
     <img src="/missing.png">
@@ -60,6 +64,13 @@ test("a clean page passes, with both screenshots", async () => {
   assert.equal(c.https.status, "warning"); // plain HTTP fixture
   assert.equal(report.title, "Good page");
   assert.ok(shots.desktop?.length > 1000 && shots.mobile?.length > 1000);
+});
+
+test("a page wider than a phone is reported even when it has a viewport", async () => {
+  const { report } = await runCheck(browser, `${base}/wide`, policy);
+  const m = byKey(report).mobile;
+  assert.equal(m.status, "warning", JSON.stringify(m));
+  assert.match(m.summary, /510px wider than a 390px phone screen/);
 });
 
 test("a broken page fails each check with its reasons, and private calls are blocked", async () => {
