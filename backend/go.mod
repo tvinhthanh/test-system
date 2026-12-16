@@ -2,10 +2,11 @@ module github.com/vinh/automation-testing-platform/backend
 
 go 1.25.5
 
-// Security baseline 17-11-2026: Go 1.26.11 fixes the stdlib advisories
-// reported by govulncheck (GO-2026-6859 on top of GO-2026-6809, 21-10).
+// Security baseline 13-12-2026: Go 1.26.12 fixes the stdlib advisories
+// reported by govulncheck (GO-2026-7037/7039/7049/7051/7052; before them
+// GO-2026-6859, 17-11, and GO-2026-6809, 21-10).
 // CI and the build image use this exact toolchain.
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.84.0
