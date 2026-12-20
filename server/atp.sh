@@ -34,6 +34,9 @@
 #                                   writes ai-engine/results/measure-<time>.md to send back
 #   reset                           stop and DELETE ALL DATA (asks first)
 #
+# TUNNEL=on in the config: no public port — a named Cloudflare Tunnel brings
+# https://$DOMAIN to this machine (compose.tunnel.yml, deploy/README.md).
+#
 # Requirements: docker (with compose v2; the dashboard is built in a Node
 # container, so no Node needed here), git (for update), openssl or /dev/urandom.
 set -euo pipefail
@@ -67,6 +70,10 @@ dc() {
 		if [ "$(grep -E '^AI_GPU=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = nvidia ]; then
 			files+=(-f "$(host_path "$DEPLOY/compose.gpu.yml")")
 		fi
+	fi
+	# TUNNEL=on: reached through a named Cloudflare Tunnel, no public port (compose.tunnel.yml).
+	if [ -f "$ENV_FILE" ] && [ "$(grep -E '^TUNNEL=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r')" = on ]; then
+		files+=(-f "$(host_path "$DEPLOY/compose.tunnel.yml")")
 	fi
 	# ${a[@]+…}: an empty array under `set -u` is an error in macOS's bash 3.2.
 	docker compose "${files[@]}" --env-file "$(host_path "$ENV_FILE")" ${profile[@]+"${profile[@]}"} "$@"
@@ -298,6 +305,17 @@ cmd_doctor() {
 			if $pilot; then warn "FAIL: pilot requires durable S3-compatible artifact storage"; failures=$((failures + 1))
 			else warn "Memory artifacts disappear on API restart; this config is only for trying the app"; fi
 		else warn "FAIL: OBJSTORE must be memory or s3"; failures=$((failures + 1)); fi
+		case "$(env_get TUNNEL | tr -d '\r' || true)" in
+			on)
+				value=$(env_get TUNNEL_TOKEN | tr -d '\r' || true)
+				if [ "${#value}" -lt 32 ]; then warn "FAIL: TUNNEL=on needs the tunnel's TUNNEL_TOKEN"; failures=$((failures + 1))
+				else say "PASS: Cloudflare Tunnel configured; its public hostname must point at http://caddy:8081"; fi
+				case "$(env_get DOMAIN | tr -d '\r' || true)" in
+					""|localhost|127.0.0.1) warn "FAIL: TUNNEL=on needs DOMAIN set to the tunnel's public hostname"; failures=$((failures + 1)) ;;
+				esac ;;
+			""|off) ;;
+			*) warn "FAIL: TUNNEL must be on or off"; failures=$((failures + 1)) ;;
+		esac
 		if $pilot; then
 			case "$(env_get APP_ENV || true)" in
 				staging|prod) ;;

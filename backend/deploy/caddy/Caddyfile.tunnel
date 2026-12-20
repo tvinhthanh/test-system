@@ -1,0 +1,27 @@
+# TUNNEL=on (compose.tunnel.yml): a host with no public port — a laptop or
+# an office machine — reached through a named Cloudflare Tunnel. Cloudflare
+# holds the public certificate for $DOMAIN and cloudflared, inside the
+# compose network, forwards to the plain-HTTP listener below. Nothing here
+# asks Let's Encrypt for a certificate, so the main Caddyfile stays as it is.
+{
+	servers :8081 {
+		# The only client of :8081 is cloudflared on the compose network
+		# (the port is never published). Trusting it keeps the visitor's
+		# address that Cloudflare puts in X-Forwarded-For, so the api's
+		# per-IP limits count visitors, not the tunnel.
+		trusted_proxies static private_ranges
+	}
+}
+
+# cloudflared → here. Cloudflare terminated TLS, so the api is told https.
+http://:8081 {
+	import routes.caddy https
+}
+
+# The same site on this machine (published on 127.0.0.1 only): the operator's
+# browser and server/atp.sh's health check. Caddy's internal CA; export it
+# with `server/atp.sh ca` to trust it locally.
+{$DOMAIN} {
+	tls internal
+	import routes.caddy {scheme}
+}

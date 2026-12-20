@@ -43,5 +43,19 @@ check 1 'insecure pilot cookies rejected' --pilot
 cp "$ROOT/server/tests/fixtures/doctor.env" "$deploy/.env"
 printf '\nOBJSTORE_SECRET_KEY=\nTOKEN_PEPPER=change-me\n' >>"$deploy/.env"
 check 1 'missing credentials and placeholder detected' --pilot
+cp "$ROOT/server/tests/fixtures/doctor.env" "$deploy/.env"
+printf '\nTUNNEL=on\nDOMAIN=atp.example.invalid\nTUNNEL_TOKEN=test-only-tunnel-token-0123456789abcdef\n' >>"$deploy/.env"
+check 0 'tunnel with token and public hostname' --pilot
+grep -q 'http://caddy:8081' "$sandbox/output"
+! grep -q 'test-only-tunnel' "$sandbox/output" || { echo 'FAIL: tunnel token printed'; exit 1; }
+cp "$ROOT/server/tests/fixtures/doctor.env" "$deploy/.env"
+printf '\nTUNNEL=on\nDOMAIN=atp.example.invalid\n' >>"$deploy/.env"
+check 1 'tunnel without token rejected' --pilot
+cp "$ROOT/server/tests/fixtures/doctor.env" "$deploy/.env"
+printf '\nTUNNEL=on\nTUNNEL_TOKEN=test-only-tunnel-token-0123456789abcdef\n' >>"$deploy/.env"
+check 1 'tunnel on localhost rejected' --pilot
+cp "$ROOT/server/tests/fixtures/doctor.env" "$deploy/.env"
+printf '\nTUNNEL=yes\n' >>"$deploy/.env"
+check 1 'unknown TUNNEL value rejected'
 rm -- "$deploy/.env"
 check 1 'missing deployment config detected'

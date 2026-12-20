@@ -83,6 +83,68 @@ Postgres managed thì bỏ service `postgres` + `pgtls`, đặt `DATABASE_URL` v
 khỏi host (object storage có versioning) — backup cùng đĩa với DB không phải
 backup. WAF/bot management: §11.7, chưa cần ở quy mô design partner.
 
+## Máy không có cổng public (laptop, máy văn phòng): `TUNNEL=on`
+
+Một named Cloudflare Tunnel đưa `https://$DOMAIN` về máy này: không mở cổng
+router, không cần IP tĩnh, và tên miền **không đổi** khi khởi động lại (quick
+tunnel đổi tên mỗi lần, kéo theo DOMAIN, mail và cấu hình CI đã phát đi).
+`server/atp.sh` thêm `compose.tunnel.yml` khi `TUNNEL=on`:
+
+- `cloudflared` gọi ra Cloudflare bằng `TUNNEL_TOKEN`; Cloudflare giữ cert
+  public của `$DOMAIN`.
+- Caddy đọc `caddy/Caddyfile.tunnel`: HTTP `:8081` chỉ trong mạng compose cho
+  `cloudflared` (báo api `X-Forwarded-Proto: https`, tin `X-Forwarded-For` từ
+  tunnel để giới hạn theo IP đếm đúng người dùng), và cùng site đó trên
+  `127.0.0.1:443` bằng CA nội bộ cho người vận hành và health check. 80/443
+  **chỉ** mở trên 127.0.0.1; không xin cert Let's Encrypt.
+- Định tuyến dùng chung `caddy/routes.caddy` với `Caddyfile` thường, nên hai
+  chế độ không lệch nhau.
+
+Các bước (một lần):
+
+1. Một tên miền đã gắn vào Cloudflare (DNS do Cloudflare quản lý).
+2. Zero Trust → Networks → Tunnels → **Create a tunnel** (Cloudflared) → chép
+   token ở bước "install connector" (chỉ token, không chạy lệnh cài).
+3. Trong tunnel đó: **Public hostname** `atp.<tên-miền>` → service
+   `HTTP` `caddy:8081`.
+4. Artifact: R2 → tạo bucket (vd. `atp-artifacts-pilot`) → **Manage R2 API
+   tokens** → token *Object Read & Write* chỉ cho bucket đó. Presigned URL của
+   reporter đi thẳng tới R2, không qua laptop và tunnel.
+5. `deploy/.env`:
+
+   ```
+   TUNNEL=on
+   TUNNEL_TOKEN=<token bước 2>
+   DOMAIN=atp.<tên-miền>
+   DASHBOARD_ORIGINS=https://atp.<tên-miền>
+   PUBLIC_URL=https://atp.<tên-miền>
+   APP_ENV=staging
+   COOKIE_SECURE=true
+   OBJSTORE=s3
+   OBJSTORE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   OBJSTORE_REGION=auto
+   OBJSTORE_BUCKET=atp-artifacts-pilot
+   OBJSTORE_ACCESS_KEY=…
+   OBJSTORE_SECRET_KEY=…
+   ```
+
+   `APP_ENV=staging` từ chối `MAIL` dạng mail catcher: để `MAIL=off` hoặc SMTP
+   thật.
+6. `bash server/atp.sh doctor --pilot` → `bash server/atp.sh up`. Reporter
+   trong CI của khách: `ATP_URL=https://atp.<tên-miền>`.
+
+Máy phải luôn chạy khi cắm sạc (không ngủ, gập máy không làm gì) và Docker
+Desktop tự khởi động khi đăng nhập; mọi service có `restart: unless-stopped`.
+Tắt máy thì CI của khách vẫn chạy (reporter không đổi verdict của Playwright)
+nhưng run trong lúc đó không vào ATP. Backup vẫn phải copy ra khỏi máy
+(`atp.sh backup-copy`).
+
+Đã kiểm 20-12-2026 (Docker Desktop 29.0.1, Windows 11): `caddy validate` cho
+cả hai Caddyfile; compose ghép đúng (cổng 127.0.0.1, `cloudflared` chỉ có khi
+`TUNNEL=on`); Caddy chế độ tunnel trả 200 cho `/healthz`, `/`, `/v1/session`
+qua `http://caddy:8081` từ mạng compose và qua `https://localhost`. **Chưa**
+kiểm với tunnel và tên miền thật.
+
 ## Chạy gate T5 / T2 trên host
 
 `test/soak` và `test/load` tự build binary và cần Postgres — chúng **không**

@@ -342,7 +342,7 @@ services:
       - "${HTTPS_PORT:-443}:443"
       - "${HTTPS_PORT:-443}:443/udp"
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro # Caddyfile + routes.caddy (+ Caddyfile.tunnel, TUNNEL=on)
       - ../../frontend/dist:/srv/frontend:ro
       - ./downloads:/srv/downloads:ro # the reporter tarball server/atp.sh packs
       - caddy_data:/data
