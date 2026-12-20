@@ -1,0 +1,41 @@
+# TUNNEL=on: the stack on a machine with no public port (a laptop, an office
+# box), reached at https://$DOMAIN through a named Cloudflare Tunnel.
+# server/atp.sh adds this file after compose.yml when TUNNEL=on.
+#
+# - cloudflared dials out to Cloudflare; no router port, no LAN firewall rule.
+#   A named tunnel keeps its hostname across restarts (a quick tunnel does
+#   not: every restart meant rewriting DOMAIN and the URLs that mails and CI
+#   configs already carry).
+# - Caddy serves the tunnel on plain HTTP :8081 inside the compose network
+#   (Caddyfile.tunnel) and the same site on 127.0.0.1 with its internal CA.
+#   No Let's Encrypt request: nothing reaches this host on 80/443.
+#
+# In the Cloudflare dashboard (Zero Trust → Networks → Tunnels): create a
+# tunnel, copy its token into TUNNEL_TOKEN, and add a public hostname
+# $DOMAIN → service http://caddy:8081. See deploy/README.md.
+
+services:
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.tunnel", "--adapter", "caddyfile"]
+    # This machine only: the LAN and the internet come in through the tunnel.
+    ports: !override
+      - "127.0.0.1:${HTTP_PORT:-80}:80"
+      - "127.0.0.1:${HTTPS_PORT:-443}:443"
+    expose: ["8081"]
+
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2025.11.1}
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"]
+    environment:
+      # The tunnel's credential: whoever holds it can serve this hostname.
+      # deploy/.env only, never the repo or a CI log.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL=on needs TUNNEL_TOKEN in deploy/.env}
+    depends_on:
+      - caddy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }

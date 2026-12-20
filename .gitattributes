@@ -1,0 +1,5 @@
+# Shell scripts run inside Linux containers (deploy/backup/*.sh is mounted
+# into the backup container) and under Git Bash. With core.autocrlf=true a
+# Windows checkout gave them CRLF, and `set -o pipefail\r` stopped bash: the
+# daily backup left zero-byte .partial dumps. Keep them LF on every checkout.
+*.sh text eol=lf
